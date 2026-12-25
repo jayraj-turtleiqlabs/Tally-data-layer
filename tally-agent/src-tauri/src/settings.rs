@@ -13,6 +13,8 @@ pub struct AppSettings {
     pub auto_sync_interval_mins: u32,
     #[serde(default)]
     pub snooze_until: Option<String>,
+    #[serde(default)]
+    pub backup_path: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -20,8 +22,9 @@ impl Default for AppSettings {
         Self {
             autostart_enabled: true,
             auto_sync_enabled: true,
-            auto_sync_interval_mins: 60,
+            auto_sync_interval_mins: 240,
             snooze_until: None,
+            backup_path: None,
         }
     }
 }
@@ -39,8 +42,8 @@ impl SettingsStore {
     pub fn default_path() -> PathBuf {
         dirs::data_local_dir()
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("FinInsight")
-            .join("TallyAgent")
+            .join("VeeBooks")
+            .join("TallyConnector")
             .join("settings.json")
     }
 

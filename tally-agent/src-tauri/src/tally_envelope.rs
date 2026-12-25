@@ -44,7 +44,9 @@ pub const TDL_CUSTOM_VOUCHERS_REPORT: &str = r#"          <REPORT NAME="FinInsig
             <SCROLLED>Vertical</SCROLLED>
           </PART>
           <LINE NAME="FinInsightVoucherLine">
-            <FIELDS>FldVoucherNumber, FldVoucherType, FldDate, FldAlterId, FldAmount, FldPartyName, FldGuid, FldMasterId</FIELDS>
+            <FIELDS>FldVoucherNumber, FldVoucherType, FldBaseVoucherType, FldDate, FldAlterId, FldAmount, FldPartyName, FldGuid, FldMasterId</FIELDS>
+            <SUBFORM>FinInsightLedgerEntriesSubForm</SUBFORM>
+            <SUBFORM>FinInsightInventoryEntriesSubForm</SUBFORM>
           </LINE>
           <FIELD NAME="FldVoucherNumber">
             <SET>$VoucherNumber</SET>
@@ -53,6 +55,10 @@ pub const TDL_CUSTOM_VOUCHERS_REPORT: &str = r#"          <REPORT NAME="FinInsig
           <FIELD NAME="FldVoucherType">
             <SET>$VoucherTypeName</SET>
             <XMLTAG>VOUCHERTYPENAME</XMLTAG>
+          </FIELD>
+          <FIELD NAME="FldBaseVoucherType">
+            <SET>$Parent:VoucherType:$VoucherTypeName</SET>
+            <XMLTAG>BASEVOUCHERTYPE</XMLTAG>
           </FIELD>
           <FIELD NAME="FldDate">
             <SET>$Date</SET>
@@ -77,6 +83,54 @@ pub const TDL_CUSTOM_VOUCHERS_REPORT: &str = r#"          <REPORT NAME="FinInsig
           <FIELD NAME="FldMasterId">
             <SET>$$String:$MasterId</SET>
             <XMLTAG>MASTERID</XMLTAG>
+          </FIELD>
+          <FORM NAME="FinInsightLedgerEntriesSubForm">
+            <PARTS>FinInsightLedgerEntriesPart</PARTS>
+          </FORM>
+          <PART NAME="FinInsightLedgerEntriesPart">
+            <LINES>FinInsightLedgerEntryLine</LINES>
+            <REPEAT>FinInsightLedgerEntryLine : AllLedgerEntries</REPEAT>
+          </PART>
+          <LINE NAME="FinInsightLedgerEntryLine">
+            <FIELDS>FldLELedgerName, FldLEAmount, FldLEIsParty</FIELDS>
+          </LINE>
+          <FIELD NAME="FldLELedgerName">
+            <SET>$LedgerName</SET>
+            <XMLTAG>LEDGERNAME</XMLTAG>
+          </FIELD>
+          <FIELD NAME="FldLEAmount">
+            <SET>$Amount</SET>
+            <XMLTAG>LEAMOUNT</XMLTAG>
+          </FIELD>
+          <FIELD NAME="FldLEIsParty">
+            <SET>$IsPartyLedger</SET>
+            <XMLTAG>ISPARTYLEDGER</XMLTAG>
+          </FIELD>
+          <FORM NAME="FinInsightInventoryEntriesSubForm">
+            <PARTS>FinInsightInventoryEntriesPart</PARTS>
+          </FORM>
+          <PART NAME="FinInsightInventoryEntriesPart">
+            <LINES>FinInsightInventoryEntryLine</LINES>
+            <REPEAT>FinInsightInventoryEntryLine : InventoryEntries</REPEAT>
+          </PART>
+          <LINE NAME="FinInsightInventoryEntryLine">
+            <FIELDS>FldIEStockItem, FldIEQty, FldIERate, FldIEAmount</FIELDS>
+          </LINE>
+          <FIELD NAME="FldIEStockItem">
+            <SET>$StockItemName</SET>
+            <XMLTAG>STOCKITEMNAME</XMLTAG>
+          </FIELD>
+          <FIELD NAME="FldIEQty">
+            <SET>$BilledQty</SET>
+            <XMLTAG>BILLEDQTY</XMLTAG>
+          </FIELD>
+          <FIELD NAME="FldIERate">
+            <SET>$Rate</SET>
+            <XMLTAG>IERATE</XMLTAG>
+          </FIELD>
+          <FIELD NAME="FldIEAmount">
+            <SET>$Amount</SET>
+            <XMLTAG>IEAMOUNT</XMLTAG>
           </FIELD>"#;
 
 pub const TDL_CUSTOM_LEDGERS_REPORT: &str = r#"          <REPORT NAME="FinInsightLedgerReport">

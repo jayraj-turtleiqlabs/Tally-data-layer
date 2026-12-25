@@ -5,6 +5,9 @@ use std::sync::Arc;
 
 use serde_json::json;
 
+use std::path::PathBuf;
+
+use crate::backup;
 use crate::checkpoint::{Checkpoint, CheckpointStore};
 use crate::cloud_client::{CloudClient, DeltaSyncPayload, SyncBatchPayload};
 use crate::errors::AgentError;
@@ -37,8 +40,9 @@ pub fn check_voucher_quality(v: &crate::tally_schema::VoucherRecord) -> Option<Q
             issue: format!("Invalid voucher date: '{}'", v.date),
         });
     }
+    let effective_type = v.base_voucher_type.as_deref().unwrap_or(&v.voucher_type);
     if let Some(amt) = v.amount {
-        if amt < 0.0 && (v.voucher_type.eq_ignore_ascii_case("Sales") || v.voucher_type.eq_ignore_ascii_case("Receipt")) {
+        if amt < 0.0 && (effective_type.eq_ignore_ascii_case("Sales") || effective_type.eq_ignore_ascii_case("Receipt")) {
             return Some(QualityIssue {
                 entity_type: "voucher",
                 alter_id: v.alter_id,
@@ -46,13 +50,14 @@ pub fn check_voucher_quality(v: &crate::tally_schema::VoucherRecord) -> Option<Q
             });
         }
     }
-    if v.voucher_type.eq_ignore_ascii_case("Sales") {
+    if effective_type.eq_ignore_ascii_case("Sales") || effective_type.eq_ignore_ascii_case("Purchase")
+        || effective_type.eq_ignore_ascii_case("Credit Note") || effective_type.eq_ignore_ascii_case("Debit Note") {
         if let Some(ref party) = v.party_name {
             if party.trim().is_empty() {
                 return Some(QualityIssue {
                     entity_type: "voucher",
                     alter_id: v.alter_id,
-                    issue: "Empty party name for Sales voucher".to_string(),
+                    issue: format!("Empty party name for {} voucher", effective_type),
                 });
             }
         }
@@ -80,6 +85,7 @@ pub struct SyncOrchestrator {
     expected_company_guid: Option<String>,
     expected_company_name: Option<String>,
     sync_in_progress: Arc<AtomicBool>,
+    backup_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -105,11 +111,17 @@ impl SyncOrchestrator {
             expected_company_guid: None,
             expected_company_name: None,
             sync_in_progress: Arc::new(AtomicBool::new(false)),
+            backup_path: None,
         }
     }
 
     pub fn with_batch_size(mut self, size: usize) -> Self {
         self.batch_size = size.max(1);
+        self
+    }
+
+    pub fn with_backup_path(mut self, path: Option<PathBuf>) -> Self {
+        self.backup_path = path;
         self
     }
 
@@ -222,14 +234,25 @@ impl SyncOrchestrator {
 
         let company = self.verify_active_company().await?;
 
-        let ledgers = self.tally.export_ledgers().await?;
-        let vouchers = self.tally.export_vouchers().await?;
+        let (ledgers, ledgers_xml) = self.tally.export_ledgers_with_raw().await?;
+        let (vouchers, vouchers_xml) = self.tally.export_vouchers_with_raw().await?;
 
         log::info!(
             "[backfill] Extracted {} ledgers and {} vouchers from Tally",
             ledgers.len(),
             vouchers.len()
         );
+
+        if let Some(ref backup_root) = self.backup_path {
+            if let Err(e) = backup::save_full_backup(
+                backup_root.as_ref(),
+                &company.company_name,
+                &ledgers_xml,
+                &vouchers_xml,
+            ) {
+                log::warn!("[backfill] Backup failed (non-fatal): {}", e);
+            }
+        }
 
         // Guard against false completion: do not advance checkpoint if no accounting data was extracted
         if ledgers.is_empty() && vouchers.is_empty() {
@@ -392,8 +415,20 @@ impl SyncOrchestrator {
         log::info!("Delta sync from ALTERID > {}", last_known);
 
         // TODO: Handle deleted or cancelled Tally vouchers in delta sync
-        let mut deltas = self.tally.export_delta(last_known).await?;
+        let (mut deltas, delta_xml) = self.tally.export_delta_with_raw(last_known).await?;
         deltas.retain(|d| d.alter_id > last_known);
+
+        if let Some(ref backup_root) = self.backup_path {
+            if !deltas.is_empty() {
+                if let Err(e) = backup::save_delta_backup(
+                    backup_root.as_ref(),
+                    &company.company_name,
+                    &delta_xml,
+                ) {
+                    log::warn!("[delta_sync] Backup failed (non-fatal): {}", e);
+                }
+            }
+        }
 
         if deltas.is_empty() {
             log::info!("Delta sync found 0 new records since ALTERID > {}. Pushing empty batch to acknowledge sync.", last_known);
@@ -546,6 +581,9 @@ mod tests {
             party_ledger_name: Some("Aarav Textiles".into()),
             guid: Some("vch-guid-1".into()),
             master_id: Some("1001".into()),
+            base_voucher_type: None,
+            ledger_entries: vec![],
+            inventory_entries: vec![],
         };
         assert_eq!(check_voucher_quality(&valid_vch), None);
 
@@ -559,6 +597,9 @@ mod tests {
             party_ledger_name: Some("Aarav Textiles".into()),
             guid: None,
             master_id: None,
+            base_voucher_type: None,
+            ledger_entries: vec![],
+            inventory_entries: vec![],
         };
         assert!(check_voucher_quality(&empty_num_vch).is_some());
 
@@ -572,6 +613,9 @@ mod tests {
             party_ledger_name: Some("Aarav Textiles".into()),
             guid: None,
             master_id: None,
+            base_voucher_type: None,
+            ledger_entries: vec![],
+            inventory_entries: vec![],
         };
         assert!(check_voucher_quality(&invalid_date_vch).is_some());
 
@@ -585,6 +629,9 @@ mod tests {
             party_ledger_name: Some("Aarav Textiles".into()),
             guid: None,
             master_id: None,
+            base_voucher_type: None,
+            ledger_entries: vec![],
+            inventory_entries: vec![],
         };
         assert!(check_voucher_quality(&negative_sales_vch).is_some());
 
@@ -598,8 +645,28 @@ mod tests {
             party_ledger_name: Some("   ".into()),
             guid: None,
             master_id: None,
+            base_voucher_type: None,
+            ledger_entries: vec![],
+            inventory_entries: vec![],
         };
         assert!(check_voucher_quality(&empty_party_sales_vch).is_some());
+
+        // Custom voucher type with base_voucher_type fallback
+        let custom_type_sales_vch = crate::tally_schema::VoucherRecord {
+            voucher_number: "INV-105".into(),
+            voucher_type: "v1tx".into(),
+            date: "20260401".into(),
+            alter_id: 105,
+            amount: Some(-3000.0),
+            party_name: Some("Aarav Textiles".into()),
+            party_ledger_name: Some("Aarav Textiles".into()),
+            guid: None,
+            master_id: None,
+            base_voucher_type: Some("Sales".into()),
+            ledger_entries: vec![],
+            inventory_entries: vec![],
+        };
+        assert!(check_voucher_quality(&custom_type_sales_vch).is_some());
     }
 
     #[test]

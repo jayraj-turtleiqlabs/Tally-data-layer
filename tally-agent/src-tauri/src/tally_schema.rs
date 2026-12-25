@@ -52,6 +52,23 @@ pub struct LedgerRecord {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LedgerEntry {
+    pub ledger_name: String,
+    pub amount: f64,
+    pub is_party_ledger: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct InventoryEntry {
+    pub stock_item_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub billed_qty: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rate: Option<String>,
+    pub amount: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct VoucherRecord {
     pub voucher_number: String,
     pub voucher_type: String,
@@ -66,6 +83,12 @@ pub struct VoucherRecord {
     pub guid: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub master_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_voucher_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ledger_entries: Vec<LedgerEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inventory_entries: Vec<InventoryEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -453,6 +476,14 @@ fn is_voucher_tag(tag_name: &str, expected_tag: &str) -> bool {
         || upper == "CUSTOMVOUCHER"
 }
 
+/// Sub-collection parsing state within a voucher
+#[derive(PartialEq)]
+enum SubCollection {
+    None,
+    LedgerEntry,
+    InventoryEntry,
+}
+
 fn parse_vouchers_common(xml: &str, tag: &str) -> Result<Vec<VoucherRecord>, TallyError> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
@@ -469,12 +500,26 @@ fn parse_vouchers_common(xml: &str, tag: &str) -> Result<Vec<VoucherRecord>, Tal
     let mut party_name = None;
     let mut guid = None;
     let mut master_id = None;
+    let mut base_voucher_type: Option<String> = None;
+    let mut ledger_entries: Vec<LedgerEntry> = Vec::new();
+    let mut inventory_entries: Vec<InventoryEntry> = Vec::new();
+
+    // Sub-collection state
+    let mut sub_coll = SubCollection::None;
+    let mut le_ledger_name = String::new();
+    let mut le_amount = 0.0f64;
+    let mut le_is_party = false;
+    let mut ie_stock_item = String::new();
+    let mut ie_qty: Option<String> = None;
+    let mut ie_rate: Option<String> = None;
+    let mut ie_amount = 0.0f64;
 
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(e)) => {
                 let tag_name = String::from_utf8_lossy(e.name().as_ref()).to_string();
-                if is_voucher_tag(&tag_name, tag) {
+                let upper = tag_name.to_ascii_uppercase();
+                if is_voucher_tag(&tag_name, tag) && sub_coll == SubCollection::None {
                     in_voucher = true;
                     voucher_number.clear();
                     voucher_type.clear();
@@ -484,12 +529,46 @@ fn parse_vouchers_common(xml: &str, tag: &str) -> Result<Vec<VoucherRecord>, Tal
                     party_name = None;
                     guid = attribute_value(&e, "GUID")?;
                     master_id = attribute_value(&e, "MASTERID")?;
+                    base_voucher_type = None;
+                    ledger_entries.clear();
+                    inventory_entries.clear();
+                } else if in_voucher && (upper == "ALLLEDGERENTRIES.LIST" || upper == "LEDGERENTRIES.LIST") {
+                    sub_coll = SubCollection::LedgerEntry;
+                    le_ledger_name.clear();
+                    le_amount = 0.0;
+                    le_is_party = false;
+                } else if in_voucher && (upper == "INVENTORYENTRIES.LIST" || upper == "ALLINVENTORYENTRIES.LIST") {
+                    sub_coll = SubCollection::InventoryEntry;
+                    ie_stock_item.clear();
+                    ie_qty = None;
+                    ie_rate = None;
+                    ie_amount = 0.0;
                 }
                 current_tag = tag_name;
             }
             Ok(Event::End(e)) => {
                 let tag_name = String::from_utf8_lossy(e.name().as_ref()).to_string();
-                if is_voucher_tag(&tag_name, tag) && in_voucher {
+                let upper = tag_name.to_ascii_uppercase();
+                if (upper == "ALLLEDGERENTRIES.LIST" || upper == "LEDGERENTRIES.LIST") && sub_coll == SubCollection::LedgerEntry {
+                    if !le_ledger_name.is_empty() {
+                        ledger_entries.push(LedgerEntry {
+                            ledger_name: le_ledger_name.clone(),
+                            amount: le_amount,
+                            is_party_ledger: le_is_party,
+                        });
+                    }
+                    sub_coll = SubCollection::None;
+                } else if (upper == "INVENTORYENTRIES.LIST" || upper == "ALLINVENTORYENTRIES.LIST") && sub_coll == SubCollection::InventoryEntry {
+                    if !ie_stock_item.is_empty() {
+                        inventory_entries.push(InventoryEntry {
+                            stock_item_name: ie_stock_item.clone(),
+                            billed_qty: ie_qty.clone(),
+                            rate: ie_rate.clone(),
+                            amount: ie_amount,
+                        });
+                    }
+                    sub_coll = SubCollection::None;
+                } else if is_voucher_tag(&tag_name, tag) && in_voucher && sub_coll == SubCollection::None {
                     records.push(VoucherRecord {
                         voucher_number: voucher_number.clone(),
                         voucher_type: voucher_type.clone(),
@@ -500,6 +579,9 @@ fn parse_vouchers_common(xml: &str, tag: &str) -> Result<Vec<VoucherRecord>, Tal
                         party_ledger_name: party_name.clone(),
                         guid: guid.clone(),
                         master_id: master_id.clone(),
+                        base_voucher_type: base_voucher_type.clone(),
+                        ledger_entries: ledger_entries.clone(),
+                        inventory_entries: inventory_entries.clone(),
                     });
                     in_voucher = false;
                 }
@@ -508,31 +590,59 @@ fn parse_vouchers_common(xml: &str, tag: &str) -> Result<Vec<VoucherRecord>, Tal
                 let text = e.unescape().map_err(|_| {
                     TallyError::MalformedXml("invalid text encoding".into())
                 })?;
-                match current_tag.to_ascii_uppercase().as_str() {
-                    "VOUCHERNUMBER" => voucher_number = text.to_string(),
-                    "VOUCHERTYPENAME" => voucher_type = text.to_string(),
-                    "DATE" => date = text.to_string(),
-                    "ALTERID" => alter_id = text.trim().parse().unwrap_or(0),
-                    "AMOUNT" => amount = text.trim().parse().ok(),
-                    "PARTYLEDGERNAME" | "PARTYNAME" => {
-                        let trimmed = text.trim();
-                        if !trimmed.is_empty() && party_name.is_none() {
-                            party_name = Some(trimmed.to_string());
+                let upper_tag = current_tag.to_ascii_uppercase();
+                match sub_coll {
+                    SubCollection::LedgerEntry => {
+                        match upper_tag.as_str() {
+                            "LEDGERNAME" => le_ledger_name = text.trim().to_string(),
+                            "AMOUNT" | "LEAMOUNT" => le_amount = text.trim().parse().unwrap_or(0.0),
+                            "ISPARTYLEDGER" => le_is_party = text.trim().eq_ignore_ascii_case("Yes"),
+                            _ => {}
                         }
                     }
-                    "GUID" => {
-                        let trimmed = text.trim();
-                        if !trimmed.is_empty() {
-                            guid = Some(trimmed.to_string());
+                    SubCollection::InventoryEntry => {
+                        match upper_tag.as_str() {
+                            "STOCKITEMNAME" => ie_stock_item = text.trim().to_string(),
+                            "BILLEDQTY" => ie_qty = Some(text.trim().to_string()),
+                            "RATE" | "IERATE" => ie_rate = Some(text.trim().to_string()),
+                            "AMOUNT" | "IEAMOUNT" => ie_amount = text.trim().parse().unwrap_or(0.0),
+                            _ => {}
                         }
                     }
-                    "MASTERID" => {
-                        let trimmed = text.trim();
-                        if !trimmed.is_empty() {
-                            master_id = Some(trimmed.to_string());
+                    SubCollection::None => {
+                        match upper_tag.as_str() {
+                            "VOUCHERNUMBER" => voucher_number = text.to_string(),
+                            "VOUCHERTYPENAME" => voucher_type = text.to_string(),
+                            "DATE" => date = text.to_string(),
+                            "ALTERID" => alter_id = text.trim().parse().unwrap_or(0),
+                            "AMOUNT" => amount = text.trim().parse().ok(),
+                            "PARTYLEDGERNAME" | "PARTYNAME" => {
+                                let trimmed = text.trim();
+                                if !trimmed.is_empty() && party_name.is_none() {
+                                    party_name = Some(trimmed.to_string());
+                                }
+                            }
+                            "GUID" => {
+                                let trimmed = text.trim();
+                                if !trimmed.is_empty() {
+                                    guid = Some(trimmed.to_string());
+                                }
+                            }
+                            "MASTERID" => {
+                                let trimmed = text.trim();
+                                if !trimmed.is_empty() {
+                                    master_id = Some(trimmed.to_string());
+                                }
+                            }
+                            "BASEVOUCHERTYPE" => {
+                                let trimmed = text.trim();
+                                if !trimmed.is_empty() {
+                                    base_voucher_type = Some(trimmed.to_string());
+                                }
+                            }
+                            _ => {}
                         }
                     }
-                    _ => {}
                 }
             }
             Ok(Event::Eof) => break,

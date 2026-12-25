@@ -27,6 +27,7 @@ interface AppSettings {
   auto_sync_enabled: boolean;
   auto_sync_interval_mins: number;
   snooze_until?: string | null;
+  backup_path?: string | null;
 }
 
 interface SyncReminderState {
@@ -52,6 +53,13 @@ const settingsPanel = document.getElementById("settings-panel")!;
 const closeSettingsBtn = document.getElementById("close-settings-btn") as HTMLButtonElement;
 const autostartToggle = document.getElementById("autostart-toggle") as HTMLInputElement;
 const autoSyncIntervalSelect = document.getElementById("auto-sync-interval-select") as HTMLSelectElement;
+
+// Backup Elements
+const backupPathDisplay = document.getElementById("backup-path-display")!;
+const changeBackupPathBtn = document.getElementById("change-backup-path-btn") as HTMLButtonElement;
+const backupSetupModal = document.getElementById("backup-setup-modal")!;
+const backupSetupChooseBtn = document.getElementById("backup-setup-choose-btn") as HTMLButtonElement;
+const backupSetupSkipBtn = document.getElementById("backup-setup-skip-btn") as HTMLButtonElement;
 
 // Tally Offline Modal Elements
 const tallyOfflineModal = document.getElementById("tally-offline-modal")!;
@@ -82,7 +90,7 @@ let lastToastShownTime = 0;
 let currentSettings: AppSettings = {
   autostart_enabled: true,
   auto_sync_enabled: true,
-  auto_sync_interval_mins: 60,
+  auto_sync_interval_mins: 240,
 };
 let activeReminderConnectionId: string | null = null;
 
@@ -122,8 +130,19 @@ async function loadSettings() {
     autoSyncIntervalSelect.value = currentSettings.auto_sync_enabled
       ? String(currentSettings.auto_sync_interval_mins)
       : "0";
+    updateBackupPathDisplay(currentSettings.backup_path);
   } catch (err) {
     console.error("Failed to load settings:", err);
+  }
+}
+
+function updateBackupPathDisplay(path?: string | null) {
+  if (path) {
+    backupPathDisplay.textContent = path;
+    backupPathDisplay.title = path;
+  } else {
+    backupPathDisplay.textContent = "Not configured";
+    backupPathDisplay.title = "";
   }
 }
 
@@ -131,7 +150,7 @@ async function persistSettings() {
   try {
     currentSettings.autostart_enabled = autostartToggle.checked;
     const intervalVal = parseInt(autoSyncIntervalSelect.value, 10);
-    currentSettings.auto_sync_interval_mins = isNaN(intervalVal) ? 60 : intervalVal;
+    currentSettings.auto_sync_interval_mins = isNaN(intervalVal) ? 240 : intervalVal;
     currentSettings.auto_sync_enabled = currentSettings.auto_sync_interval_mins > 0;
 
     await invoke("update_app_settings", { settings: currentSettings });
@@ -346,10 +365,10 @@ function renderCompanies(companies: CompanyItem[]) {
         ${company.last_error ? `<div class="error-banner">${escapeHtml(company.last_error)}</div>` : ""}
 
         <div class="card-actions">
-          <button class="btn primary sync-company-btn" data-cid="${company.connection_id}" ${!isOnlineActive || isSyncing ? "disabled" : ""} title="${!isOnlineActive ? `Open ${escapeHtml(company.company_name)} in Tally to sync` : ""}">
+          <button class="btn primary sync-company-btn" data-cid="${company.connection_id}" data-alter="${company.alter_id}" data-checkpoint="${company.last_known_alter_id}" ${!isOnlineActive || isSyncing ? "disabled" : ""} title="${!isOnlineActive ? `Open ${escapeHtml(company.company_name)} in Tally to sync` : ""}">
             ${isSyncing ? "Syncing…" : "Sync Now"}
           </button>
-          <button class="btn secondary full-resync-company-btn" data-cid="${company.connection_id}" data-name="${escapeHtml(company.company_name)}" ${!isOnlineActive || isSyncing ? "disabled" : ""} title="Reset checkpoint and re-sync all records from beginning">
+          <button class="btn secondary full-resync-company-btn" data-cid="${company.connection_id}" data-name="${escapeHtml(company.company_name)}" data-alter="${company.alter_id}" ${!isOnlineActive || isSyncing ? "disabled" : ""} title="Reset checkpoint and re-sync all records from beginning">
             Full Resync
           </button>
           <button class="btn secondary disconnect-company-btn" data-cid="${company.connection_id}" data-name="${escapeHtml(company.company_name)}">
@@ -393,6 +412,27 @@ function escapeHtml(text: string): string {
   return div.innerHTML;
 }
 
+function estimateSyncTime(alterId: number, lastKnownAlterId: number): string {
+  const isInitial = lastKnownAlterId === 0;
+  // alter_id correlates with total objects (ledgers + vouchers + modifications)
+  const records = isInitial ? alterId : (alterId - lastKnownAlterId);
+  if (records <= 0) return "~10 sec";
+  // ~40 records/sec for initial (full serialization), ~80 records/sec for delta
+  const rate = isInitial ? 40 : 80;
+  const secs = Math.ceil(records / rate) + 10; // +10s overhead (HTTP, parsing, upload)
+  if (secs < 60) return `~${Math.ceil(secs / 10) * 10} sec`;
+  const mins = Math.ceil(secs / 60);
+  return mins === 1 ? "~1 min" : `~${mins} min`;
+}
+
+function formatElapsed(startMs: number): string {
+  const secs = Math.round((Date.now() - startMs) / 1000);
+  if (secs < 60) return `${secs}s`;
+  const m = Math.floor(secs / 60);
+  const s = secs % 60;
+  return s > 0 ? `${m}m ${s}s` : `${m}m`;
+}
+
 function attachCardEvents() {
   // Sync buttons
   document.querySelectorAll(".sync-company-btn").forEach((btn) => {
@@ -409,11 +449,14 @@ function attachCardEvents() {
       }
 
       target.disabled = true;
-      target.textContent = "Syncing…";
+      const alterId = parseInt(target.getAttribute("data-alter") || "0", 10);
+      const checkpoint = parseInt(target.getAttribute("data-checkpoint") || "0", 10);
+      target.textContent = `Syncing… ${estimateSyncTime(alterId, checkpoint)}`;
+      const syncStart = Date.now();
 
       try {
         await invoke("sync_company", { connectionId: cid });
-        showToast("Sync completed!");
+        showToast(`Sync completed in ${formatElapsed(syncStart)}`);
       } catch (err) {
         console.error("Sync failed:", err);
         showToast(String(err));
@@ -440,11 +483,13 @@ function attachCardEvents() {
       if (!confirm(`Force a full re-sync for ${name}? This will reset the checkpoint to 0 and re-push all records.`)) return;
 
       target.disabled = true;
-      target.textContent = "Resyncing…";
+      const resyncAlterId = parseInt(target.getAttribute("data-alter") || "0", 10);
+      target.textContent = `Resyncing… ${estimateSyncTime(resyncAlterId, 0)}`;
+      const resyncStart = Date.now();
 
       try {
         await invoke("full_resync_company", { connectionId: cid });
-        showToast("Full resync completed!");
+        showToast(`Full resync completed in ${formatElapsed(resyncStart)}`);
       } catch (err) {
         console.error("Full resync failed:", err);
         showToast(String(err));
@@ -578,6 +623,47 @@ refreshBtn.addEventListener("click", () => {
 });
 
 // -------------------------------------------------------------
+// Backup Management
+// -------------------------------------------------------------
+
+async function pickAndSetBackupPath() {
+  try {
+    const folder = await invoke<string | null>("pick_backup_folder");
+    if (folder) {
+      await invoke("set_backup_path", { path: folder });
+      currentSettings.backup_path = folder;
+      updateBackupPathDisplay(folder);
+      showToast("Backup location set");
+    }
+  } catch (err) {
+    console.error("Failed to pick backup folder:", err);
+    showToast("Failed to set backup location");
+  }
+}
+
+changeBackupPathBtn.addEventListener("click", pickAndSetBackupPath);
+
+backupSetupChooseBtn.addEventListener("click", async () => {
+  backupSetupModal.classList.add("hidden");
+  await pickAndSetBackupPath();
+});
+
+backupSetupSkipBtn.addEventListener("click", () => {
+  backupSetupModal.classList.add("hidden");
+});
+
+async function checkBackupFirstLaunch() {
+  try {
+    const path = await invoke<string | null>("get_backup_path");
+    if (!path) {
+      backupSetupModal.classList.remove("hidden");
+    }
+  } catch {
+    // ignore
+  }
+}
+
+// -------------------------------------------------------------
 // Tauri Events & App Initialization
 // -------------------------------------------------------------
 
@@ -591,10 +677,17 @@ listen("sync-reminder-changed", () => {
   checkSyncReminder();
 });
 
+// Listen for backend-initiated connection revocation (e.g. dashboard disconnect)
+listen("connection-revoked", () => {
+  refreshCompaniesReal();
+  loadCompaniesCached();
+});
+
 // Initialize settings and companies on launch
 loadSettings();
 refreshCompaniesReal();
 checkSyncReminder();
+checkBackupFirstLaunch();
 
 // Fast local UI polling from in-memory cache without hammering Tally
 setInterval(loadCompaniesCached, 5000);

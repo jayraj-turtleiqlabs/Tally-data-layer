@@ -10,14 +10,15 @@
   <body>
     <div id="app">
       <header>
-        <div class="brand-container">
+        <div class="header-logo-row">
           <img src="/veebooks-logo-full.jpeg" alt="VeeBooks" class="header-brand-logo" />
+        </div>
+        <div class="header-bottom-row">
           <div class="header-title-row">
             <h1>Tally Agent</h1>
             <span id="tally-status-badge" class="badge badge-idle">Checking Tally…</span>
           </div>
-        </div>
-        <div class="header-actions">
+          <div class="header-actions">
           <button id="settings-toggle-btn" class="btn-icon-action" title="Preferences">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"></circle>
@@ -30,6 +31,7 @@
             </svg>
             <span>Refresh</span>
           </button>
+          </div>
         </div>
       </header>
 
@@ -57,11 +59,18 @@
           <select id="auto-sync-interval-select" class="select-field">
             <option value="15">Every 15 min</option>
             <option value="30">Every 30 min</option>
-            <option value="60" selected>Every 1 hour</option>
+            <option value="60">Every 1 hour</option>
             <option value="120">Every 2 hours</option>
-            <option value="240">Every 4 hours</option>
+            <option value="240" selected>Every 4 hours</option>
             <option value="0">Disabled</option>
           </select>
+        </div>
+        <div class="setting-row">
+          <div class="setting-text">
+            <label class="setting-label">Local Tally Backup</label>
+            <span id="backup-path-display" class="setting-hint">Not configured</span>
+          </div>
+          <button id="change-backup-path-btn" class="btn-sm secondary">Change</button>
         </div>
       </section>
 
@@ -148,6 +157,25 @@
 
           <p id="browser-auth-error" class="error hidden"></p>
           <button id="cancel-browser-btn" class="btn secondary">Cancel</button>
+        </div>
+      </section>
+
+      <!-- Backup Setup Modal (first launch) -->
+      <section id="backup-setup-modal" class="card modal hidden">
+        <div class="modal-content">
+          <div class="modal-badge-icon">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+          </div>
+          <h2>Local Tally Backup</h2>
+          <p class="hint">Keep a local backup of your Tally data. This backup is automatically updated after every sync, so your data is always safe. If you ever lose data in Tally, this backup can help restore it.</p>
+          <div class="modal-btn-row" style="flex-direction: column; gap: 8px;">
+            <button id="backup-setup-choose-btn" class="btn primary">Choose Backup Folder</button>
+            <button id="backup-setup-skip-btn" class="btn secondary">Skip for Now</button>
+          </div>
         </div>
       </section>
 
