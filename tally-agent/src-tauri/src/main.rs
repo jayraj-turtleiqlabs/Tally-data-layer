@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use fininsight_tally_agent_lib::{
+use veebooks_tally_connector_lib::{
     spawn_auto_sync_loop, spawn_heartbeat_loop, AgentState, AgentStatus, AppSettings, CompanyItem,
     DeviceAuthPublicSession, SyncReminderState,
 };
@@ -19,7 +19,7 @@ static IS_QUITTING: AtomicBool = AtomicBool::new(false);
 const DEFAULT_TALLY_PORT: u16 = 9000;
 
 fn validate_startup_config(tally_port: u16) -> Result<(), String> {
-    fininsight_tally_agent_lib::tally_client::TallyEndpoint::new("127.0.0.1", tally_port)
+    veebooks_tally_connector_lib::tally_client::TallyEndpoint::new("127.0.0.1", tally_port)
         .map_err(|e| format!("Refusing to start: {e}"))?;
     Ok(())
 }
@@ -193,7 +193,7 @@ async fn update_app_settings(
     state: tauri::State<'_, Arc<AgentState>>,
 ) -> Result<(), String> {
     state.settings_store.save(&settings).map_err(|e| e.to_string())?;
-    let _ = fininsight_tally_agent_lib::autostart::set_autostart_registered(settings.autostart_enabled);
+    let _ = veebooks_tally_connector_lib::autostart::set_autostart_registered(settings.autostart_enabled);
     Ok(())
 }
 
@@ -215,8 +215,33 @@ async fn check_tally_status(state: tauri::State<'_, Arc<AgentState>>) -> Result<
     Ok(state.check_tally_reachable().await)
 }
 
+#[tauri::command]
+async fn get_backup_path(state: tauri::State<'_, Arc<AgentState>>) -> Result<Option<String>, String> {
+    let settings = state.settings_store.load().map_err(|e| e.to_string())?;
+    Ok(settings.backup_path)
+}
+
+#[tauri::command]
+async fn set_backup_path(
+    path: Option<String>,
+    state: tauri::State<'_, Arc<AgentState>>,
+) -> Result<(), String> {
+    let mut settings = state.settings_store.load().map_err(|e| e.to_string())?;
+    settings.backup_path = path;
+    state.settings_store.save(&settings).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn pick_backup_folder() -> Result<Option<String>, String> {
+    let folder = rfd::AsyncFileDialog::new()
+        .set_title("Choose Tally Backup Location")
+        .pick_folder()
+        .await;
+    Ok(folder.map(|f| f.path().to_string_lossy().to_string()))
+}
+
 fn main() {
-    let _ = fininsight_tally_agent_lib::logging::init_logging();
+    let _ = veebooks_tally_connector_lib::logging::init_logging();
 
     let tally_port = std::env::var("TALLY_PORT")
         .ok()
@@ -224,7 +249,7 @@ fn main() {
         .unwrap_or(DEFAULT_TALLY_PORT);
 
     log::info!(
-        "FinInsight Tally Agent v{} started (Tally port: {})",
+        "VeeBooks Tally Connector v{} started (Tally port: {})",
         env!("CARGO_PKG_VERSION"),
         tally_port
     );
@@ -239,8 +264,6 @@ fn main() {
     let agent_state = Arc::new(
         AgentState::new(tally_port).expect("Failed to initialize agent state"),
     );
-
-    spawn_heartbeat_loop(agent_state.clone());
 
     let state_for_setup = agent_state.clone();
 
@@ -268,9 +291,12 @@ fn main() {
             get_sync_reminder,
             dismiss_sync_reminder,
             check_tally_status,
+            get_backup_path,
+            set_backup_path,
+            pick_backup_folder,
         ])
         .setup(move |app| {
-            let show_i = MenuItem::with_id(app, "show", "Show FinInsight Agent", true, None::<&str>)?;
+            let show_i = MenuItem::with_id(app, "show", "Show VeeBooks Connector", true, None::<&str>)?;
             let sync_i = MenuItem::with_id(app, "sync", "Sync Now", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_i, &sync_i, &quit_i])?;
@@ -278,7 +304,7 @@ fn main() {
             let _tray = TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .menu(&menu)
-                .tooltip("FinInsight Tally Agent")
+                .tooltip("VeeBooks Tally Connector")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => {
                         if let Some(w) = app.get_webview_window("main") {
@@ -320,7 +346,8 @@ fn main() {
                 })
                 .build(app)?;
 
-            // Start auto-sync worker
+            // Start background loops
+            spawn_heartbeat_loop(app.handle().clone(), state_for_setup.clone());
             spawn_auto_sync_loop(app.handle().clone(), state_for_setup.clone());
 
             if is_autostart {

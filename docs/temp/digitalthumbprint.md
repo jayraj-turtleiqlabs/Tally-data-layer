@@ -60,7 +60,7 @@ Always sign with a timestamp server (`http://timestamp.digicert.com`). Without a
 
 ## 3. Option A: Web Download Distribution (Direct EXE from Website)
 
-In this model, users download `fininsight-tally-agent.exe` (or an NSIS setup installer) directly from your web portal (e.g., `https://fin.turtleiqlabs.com/download`).
+In this model, users download `fininsight-tally-agent.exe` (or an NSIS setup installer) directly from your web portal (e.g., `https://veebooks.in/download`).
 
 ### 3.1 Types of Code Signing Certificates
 

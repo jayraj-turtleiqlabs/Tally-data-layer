@@ -53,6 +53,18 @@ pub fn spawn_auto_sync_loop(app_handle: tauri::AppHandle, state: Arc<AgentState>
             let interval_duration = chrono::Duration::minutes(settings.auto_sync_interval_mins as i64);
             let now = Utc::now();
 
+            // Skip this tick if a recent failure already set a reminder — don't spam.
+            let current_reminder = state.get_sync_reminder().await;
+            if current_reminder.show_reminder {
+                if let Some(ref attempt_str) = current_reminder.last_attempt_at {
+                    if let Ok(last_attempt) = DateTime::parse_from_rfc3339(attempt_str) {
+                        if (now - last_attempt.with_timezone(&Utc)) < interval_duration {
+                            continue;
+                        }
+                    }
+                }
+            }
+
             for profile in &profiles {
                 let cid = &profile.connection_id;
                 let cp_store = state.checkpoint_store_for_connection(cid);

@@ -2,7 +2,7 @@ use keyring::Entry;
 
 use crate::errors::VaultError;
 
-const SERVICE_NAME: &str = "com.fininsight.tally-agent";
+const SERVICE_NAME: &str = "com.veebooks.tally-connector";
 const LEGACY_TOKEN_ACCOUNT: &str = "agent-token";
 const CONNECTION_ID_ACCOUNT: &str = "connection-id";
 

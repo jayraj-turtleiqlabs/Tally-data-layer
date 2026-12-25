@@ -50,8 +50,8 @@ impl ProfileStore {
     pub fn default_path() -> PathBuf {
         dirs::data_local_dir()
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("FinInsight")
-            .join("TallyAgent")
+            .join("VeeBooks")
+            .join("TallyConnector")
             .join("profiles.json")
     }
 
@@ -220,8 +220,8 @@ impl CheckpointStore {
     pub fn default_path() -> PathBuf {
         dirs::data_local_dir()
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("FinInsight")
-            .join("TallyAgent")
+            .join("VeeBooks")
+            .join("TallyConnector")
             .join("checkpoint.json")
     }
 
@@ -239,8 +239,8 @@ impl CheckpointStore {
     pub fn for_connection(connection_id: &str) -> Self {
         let base = dirs::data_local_dir()
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("FinInsight")
-            .join("TallyAgent");
+            .join("VeeBooks")
+            .join("TallyConnector");
         Self::for_connection_in_dir(&base, connection_id)
     }
 

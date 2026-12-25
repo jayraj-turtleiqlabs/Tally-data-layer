@@ -1,17 +1,17 @@
-# FinInsight Tally Connector
+# VeeBooks Tally Connector
 
-Monorepo containing two components of the FinInsight ↔ Tally integration:
+Monorepo containing two components of the VeeBooks ↔ Tally integration:
 
 | Directory | Description |
 |---|---|
-| [`tally-agent/`](tally-agent/) | Windows desktop system-tray agent (Tauri 2 + Rust) — bridges local Tally to FinInsight cloud |
+| [`tally-agent/`](tally-agent/) | Windows desktop system-tray agent (Tauri 2 + Rust) — bridges local Tally to VeeBooks cloud |
 | [`fininsight-web/`](fininsight-web/) | React web dashboard — login, device connection approval, team management, connection switching |
 
 ## Architecture
 
 ```
 ┌─────────────┐     Export XML      ┌──────────────┐     HTTPS POST      ┌─────────────────┐
-│ Tally ERP9/ │ ◄────────────────── │ FinInsight   │ ──────────────────► │ FinInsight      │
+│ Tally ERP9/ │ ◄────────────────── │ VeeBooks     │ ──────────────────► │ VeeBooks        │
 │ TallyPrime  │   127.0.0.1:9000    │ Tally Agent  │ (device/sync/beat)  │ Backend API     │
 └─────────────┘                     └──────────────┘                     └─────────────────┘
                                            ▲                                      ▲
@@ -39,7 +39,7 @@ Monorepo containing two components of the FinInsight ↔ Tally integration:
 - [Rust](https://rustup.rs/) 1.77+
 - Node.js 18+
 - Tally with XML server on port 9000
-- FinInsight backend running
+- VeeBooks backend running
 
 ### Tally Agent
 
@@ -68,7 +68,7 @@ See [`tally-agent/README.md`]
 ```powershell
 # From workspace root or inside tally-agent:
 cd tally-agent
-$env:FININSIGHT_API_BASE = "https://fin.turtleiqlabs.com"
+$env:FININSIGHT_API_BASE = "https://veebooks.in"
 npm run tauri dev
 ```
 
@@ -77,11 +77,11 @@ npm run tauri dev
 ```powershell
 # From workspace root or inside tally-agent:
 cd tally-agent
-$env:FININSIGHT_API_BASE = "https://fin.turtleiqlabs.com"
+$env:FININSIGHT_API_BASE = "https://veebooks.in"
 npm run build:exe
 ```
 
-The single `.exe` file will be generated in `tally-agent/release-exe/fininsight-tally-agent.exe`.
+The single `.exe` file will be generated in `tally-agent/release-exe/veebooks-tally-connector.exe`.
 
 ## Security Checklist
 

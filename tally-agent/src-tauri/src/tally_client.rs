@@ -107,26 +107,53 @@ impl TallyClient {
         adapter.parse_company_list(&xml)
     }
 
+    /// Export ledgers, returning both parsed records and the raw XML for backup.
+    pub async fn export_ledgers_with_raw(&self) -> Result<(Vec<LedgerRecord>, String), TallyError> {
+        let (records, xml) = self.export_ledgers_inner().await?;
+        Ok((records, xml))
+    }
+
+    /// Export vouchers, returning both parsed records and the raw XML for backup.
+    pub async fn export_vouchers_with_raw(&self) -> Result<(Vec<VoucherRecord>, String), TallyError> {
+        let (records, xml) = self.export_vouchers_inner().await?;
+        Ok((records, xml))
+    }
+
+    /// Export delta records, returning both parsed records and the raw XML for backup.
+    pub async fn export_delta_with_raw(&self, after_alter_id: u64) -> Result<(Vec<DeltaRecord>, String), TallyError> {
+        let (records, xml) = self.export_delta_inner(after_alter_id).await?;
+        Ok((records, xml))
+    }
+
     pub async fn export_ledgers(&self) -> Result<Vec<LedgerRecord>, TallyError> {
-        // 1. Try lean custom TDL report
+        let (records, _xml) = self.export_ledgers_inner().await?;
+        Ok(records)
+    }
+
+    pub async fn export_vouchers(&self) -> Result<Vec<VoucherRecord>, TallyError> {
+        let (records, _xml) = self.export_vouchers_inner().await?;
+        Ok(records)
+    }
+
+    pub async fn export_delta(&self, after_alter_id: u64) -> Result<Vec<DeltaRecord>, TallyError> {
+        let (records, _xml) = self.export_delta_inner(after_alter_id).await?;
+        Ok(records)
+    }
+
+    async fn export_ledgers_inner(&self) -> Result<(Vec<LedgerRecord>, String), TallyError> {
         let custom_env = ExportEnvelope::build(ExportReport::CustomLedgers, None);
         match self.send_export(&custom_env, self.export_timeout.as_secs()).await {
             Ok(xml) if !is_tally_error_response(&xml) => {
                 let adapter = adapter_for_xml(&xml);
                 match adapter.parse_ledgers(&xml) {
                     Ok(records) if !records.is_empty() => {
-                        return Ok(records);
+                        return Ok((records, xml));
                     }
                     Ok(_) => {
-                        log::warn!(
-                            "Custom TDL ledger export returned 0 records; falling back to default collection export"
-                        );
+                        log::warn!("Custom TDL ledger export returned 0 records; falling back to default collection export");
                     }
                     Err(e) => {
-                        log::warn!(
-                            "Custom TDL ledger export parse failed: {}; falling back to default collection export",
-                            e
-                        );
+                        log::warn!("Custom TDL ledger export parse failed: {}; falling back to default collection export", e);
                     }
                 }
             }
@@ -138,35 +165,27 @@ impl TallyClient {
             }
         }
 
-        // 2. Fallback to default export
         let default_env = ExportEnvelope::build(ExportReport::Ledgers, None);
-        let xml = self
-            .send_export(&default_env, self.export_timeout.as_secs())
-            .await?;
+        let xml = self.send_export(&default_env, self.export_timeout.as_secs()).await?;
         let adapter = adapter_for_xml(&xml);
-        adapter.parse_ledgers(&xml)
+        let records = adapter.parse_ledgers(&xml)?;
+        Ok((records, xml))
     }
 
-    pub async fn export_vouchers(&self) -> Result<Vec<VoucherRecord>, TallyError> {
-        // 1. Try lean custom TDL report
+    async fn export_vouchers_inner(&self) -> Result<(Vec<VoucherRecord>, String), TallyError> {
         let custom_env = ExportEnvelope::build(ExportReport::CustomVouchers, None);
         match self.send_export(&custom_env, self.export_timeout.as_secs()).await {
             Ok(xml) if !is_tally_error_response(&xml) => {
                 let adapter = adapter_for_xml(&xml);
                 match adapter.parse_vouchers(&xml) {
                     Ok(records) if !records.is_empty() => {
-                        return Ok(records);
+                        return Ok((records, xml));
                     }
                     Ok(_) => {
-                        log::warn!(
-                            "Custom TDL voucher export returned 0 records; falling back to default collection export"
-                        );
+                        log::warn!("Custom TDL voucher export returned 0 records; falling back to default collection export");
                     }
                     Err(e) => {
-                        log::warn!(
-                            "Custom TDL voucher export parse failed: {}; falling back to default collection export",
-                            e
-                        );
+                        log::warn!("Custom TDL voucher export parse failed: {}; falling back to default collection export", e);
                     }
                 }
             }
@@ -178,35 +197,27 @@ impl TallyClient {
             }
         }
 
-        // 2. Fallback to default export
         let default_env = ExportEnvelope::build(ExportReport::Vouchers, None);
-        let xml = self
-            .send_export(&default_env, self.export_timeout.as_secs())
-            .await?;
+        let xml = self.send_export(&default_env, self.export_timeout.as_secs()).await?;
         let adapter = adapter_for_xml(&xml);
-        adapter.parse_vouchers(&xml)
+        let records = adapter.parse_vouchers(&xml)?;
+        Ok((records, xml))
     }
 
-    pub async fn export_delta(&self, after_alter_id: u64) -> Result<Vec<DeltaRecord>, TallyError> {
-        // 1. Try lean custom TDL report
+    async fn export_delta_inner(&self, after_alter_id: u64) -> Result<(Vec<DeltaRecord>, String), TallyError> {
         let custom_env = ExportEnvelope::build(ExportReport::CustomDeltaCollection, Some(after_alter_id));
         match self.send_export(&custom_env, self.export_timeout.as_secs()).await {
             Ok(xml) if !is_tally_error_response(&xml) => {
                 let adapter = adapter_for_xml(&xml);
                 match adapter.parse_delta_records(&xml) {
                     Ok(records) if !records.is_empty() => {
-                        return Ok(records);
+                        return Ok((records, xml));
                     }
                     Ok(_) => {
-                        log::debug!(
-                            "Custom TDL delta export returned 0 records; trying collection fallback"
-                        );
+                        log::debug!("Custom TDL delta export returned 0 records; trying collection fallback");
                     }
                     Err(e) => {
-                        log::warn!(
-                            "Custom TDL delta export parse failed: {}; falling back to default export",
-                            e
-                        );
+                        log::warn!("Custom TDL delta export parse failed: {}; falling back to default export", e);
                     }
                 }
             }
@@ -218,13 +229,11 @@ impl TallyClient {
             }
         }
 
-        // 2. Fallback to default export
         let default_env = ExportEnvelope::build(ExportReport::DeltaCollection, Some(after_alter_id));
-        let xml = self
-            .send_export(&default_env, self.export_timeout.as_secs())
-            .await?;
+        let xml = self.send_export(&default_env, self.export_timeout.as_secs()).await?;
         let adapter = adapter_for_xml(&xml);
-        adapter.parse_delta_records(&xml)
+        let records = adapter.parse_delta_records(&xml)?;
+        Ok((records, xml))
     }
 
     async fn send_export(

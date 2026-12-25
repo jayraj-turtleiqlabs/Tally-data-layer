@@ -1,7 +1,7 @@
 //! Windows Startup / Autostart Management.
 //! Registers or unregisters the agent in HKCU\Software\Microsoft\Windows\CurrentVersion\Run.
 
-pub const RUN_KEY_NAME: &str = "FinInsightTallyAgent";
+pub const RUN_KEY_NAME: &str = "VeeBooksTallyConnector";
 
 #[cfg(target_os = "windows")]
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};

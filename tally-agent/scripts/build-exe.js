@@ -33,12 +33,12 @@ const nsisDir = path.join(releaseDir, "bundle", "nsis");
 const exportedFiles = [];
 
 // Direct standalone single executable
-const directExe = path.join(releaseDir, "fininsight-tally-agent.exe");
+const directExe = path.join(releaseDir, "veebooks-tally-connector.exe");
 if (fs.existsSync(directExe)) {
-  const destPath = path.join(outDir, "fininsight-tally-agent.exe");
+  const destPath = path.join(outDir, "veebooks-tally-connector.exe");
   fs.copyFileSync(directExe, destPath);
   const sizeMb = (fs.statSync(destPath).size / (1024 * 1024)).toFixed(2);
-  console.log(` ✅ Standalone One-File EXE: ./release-exe/fininsight-tally-agent.exe (${sizeMb} MB)`);
+  console.log(` ✅ Standalone One-File EXE: ./release-exe/veebooks-tally-connector.exe (${sizeMb} MB)`);
   exportedFiles.push(destPath);
 }
 

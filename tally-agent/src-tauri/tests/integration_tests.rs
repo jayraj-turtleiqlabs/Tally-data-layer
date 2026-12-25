@@ -1,11 +1,11 @@
 //! Integration tests for sync checkpoint behavior and envelope safety.
 
-use fininsight_tally_agent_lib::checkpoint::{Checkpoint, CheckpointStore};
-use fininsight_tally_agent_lib::cloud_client::{CloudClient, DeltaSyncPayload};
-use fininsight_tally_agent_lib::sync::SyncOrchestrator;
-use fininsight_tally_agent_lib::tally_client::{TallyClient, TallyEndpoint};
-use fininsight_tally_agent_lib::tally_envelope::{EnvelopeDirection, ExportEnvelope, ExportReport};
-use fininsight_tally_agent_lib::vault::Vault;
+use veebooks_tally_connector_lib::checkpoint::{Checkpoint, CheckpointStore};
+use veebooks_tally_connector_lib::cloud_client::{CloudClient, DeltaSyncPayload};
+use veebooks_tally_connector_lib::sync::SyncOrchestrator;
+use veebooks_tally_connector_lib::tally_client::{TallyClient, TallyEndpoint};
+use veebooks_tally_connector_lib::tally_envelope::{EnvelopeDirection, ExportEnvelope, ExportReport};
+use veebooks_tally_connector_lib::vault::Vault;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -267,7 +267,7 @@ async fn test_device_auth_approved_stores_token_via_shared_path() {
         .await;
 
     let dir = tempfile::tempdir().unwrap();
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         tally_port,
         Some(cloud_server.uri()),
         dir.path().join("cp.json"),
@@ -316,7 +316,7 @@ async fn test_device_auth_denied_stops_polling_and_no_token() {
         .await;
 
     let client = CloudClient::from_base_url(&cloud_server.uri()).unwrap();
-    let session = fininsight_tally_agent_lib::device_auth::DeviceAuthSession {
+    let session = veebooks_tally_connector_lib::device_auth::DeviceAuthSession {
         device_code: "dev-denied".into(),
         user_code: "USER-DENIED".into(),
         verification_uri: "http://example.com/device".into(),
@@ -324,8 +324,8 @@ async fn test_device_auth_denied_stops_polling_and_no_token() {
         expires_at: std::time::Instant::now() + std::time::Duration::from_secs(10),
     };
 
-    let result = fininsight_tally_agent_lib::device_auth::poll_until_complete(&client, &session).await.unwrap();
-    assert_eq!(result, fininsight_tally_agent_lib::device_auth::DeviceAuthStatus::Denied);
+    let result = veebooks_tally_connector_lib::device_auth::poll_until_complete(&client, &session).await.unwrap();
+    assert_eq!(result, veebooks_tally_connector_lib::device_auth::DeviceAuthStatus::Denied);
     assert!(!Vault::is_paired());
 
     // Verify exactly 1 request was sent before stopping immediately
@@ -345,7 +345,7 @@ async fn test_device_auth_expired_stops_polling() {
         .await;
 
     let client = CloudClient::from_base_url(&cloud_server.uri()).unwrap();
-    let session = fininsight_tally_agent_lib::device_auth::DeviceAuthSession {
+    let session = veebooks_tally_connector_lib::device_auth::DeviceAuthSession {
         device_code: "dev-expired".into(),
         user_code: "USER-EXPIRED".into(),
         verification_uri: "http://example.com/device".into(),
@@ -353,8 +353,8 @@ async fn test_device_auth_expired_stops_polling() {
         expires_at: std::time::Instant::now() + std::time::Duration::from_secs(10),
     };
 
-    let result = fininsight_tally_agent_lib::device_auth::poll_until_complete(&client, &session).await.unwrap();
-    assert_eq!(result, fininsight_tally_agent_lib::device_auth::DeviceAuthStatus::Expired);
+    let result = veebooks_tally_connector_lib::device_auth::poll_until_complete(&client, &session).await.unwrap();
+    assert_eq!(result, veebooks_tally_connector_lib::device_auth::DeviceAuthStatus::Expired);
 
     let reqs = cloud_server.received_requests().await.unwrap();
     assert_eq!(reqs.len(), 1, "Polling must stop immediately upon Expired response");
@@ -422,7 +422,7 @@ async fn test_device_auth_pending_then_approved_e2e_flow() {
         .await;
 
     let dir = tempfile::tempdir().unwrap();
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         tally_port,
         Some(cloud_server.uri()),
         dir.path().join("cp.json"),
@@ -499,7 +499,7 @@ async fn test_device_auth_polling_immediately_after_approval_e2e() {
         .await;
 
     let dir = tempfile::tempdir().unwrap();
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         tally_port,
         Some(cloud_server.uri()),
         dir.path().join("cp.json"),
@@ -566,7 +566,7 @@ async fn test_device_auth_already_consumed_request_preserves_existing_token() {
         .await;
 
     let dir = tempfile::tempdir().unwrap();
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         tally_port,
         Some(cloud_server.uri()),
         dir.path().join("cp.json"),
@@ -574,7 +574,7 @@ async fn test_device_auth_already_consumed_request_preserves_existing_token() {
     .unwrap();
 
     // Store a pre-existing profile and token for Gamma Industries
-    let initial_profile = fininsight_tally_agent_lib::checkpoint::ConnectionProfile {
+    let initial_profile = veebooks_tally_connector_lib::checkpoint::ConnectionProfile {
         connection_id: "conn-gamma-pre-existing".into(),
         company_guid: Some("guid-gamma-200".into()),
         company_name: "Gamma Industries".into(),
@@ -637,7 +637,7 @@ async fn test_token_revocation_on_sync_clears_token_and_resets_status() {
         .await;
 
     let dir = tempfile::tempdir().unwrap();
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         tally_port,
         Some(cloud_server.uri()),
         dir.path().join("cp.json"),
@@ -686,7 +686,7 @@ async fn test_token_revocation_on_heartbeat() {
         .unwrap()
         .with_token("dead-token");
 
-    let payload = fininsight_tally_agent_lib::cloud_client::HeartbeatPayload {
+    let payload = veebooks_tally_connector_lib::cloud_client::HeartbeatPayload {
         tally_reachable: true,
         agent_version: "0.1.0".into(),
         last_known_alter_id: 100,
@@ -696,7 +696,7 @@ async fn test_token_revocation_on_heartbeat() {
 
     let result = client.heartbeat(&payload).await;
     match result {
-        Err(fininsight_tally_agent_lib::errors::ApiError::TokenRevoked) => {}
+        Err(veebooks_tally_connector_lib::errors::ApiError::TokenRevoked) => {}
         other => panic!("Expected ApiError::TokenRevoked, got {:?}", other),
     }
 }
@@ -842,7 +842,7 @@ async fn test_start_device_login_sends_company_name_in_initiate_request() {
         .await;
 
     let dir = tempfile::tempdir().unwrap();
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         tally_port,
         Some(cloud_server.uri()),
         dir.path().join("cp.json"),
@@ -860,7 +860,7 @@ async fn test_start_device_login_fails_when_tally_unreachable() {
     let cloud_server = MockServer::start().await;
     let dir = tempfile::tempdir().unwrap();
 
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         unused_port,
         Some(cloud_server.uri()),
         dir.path().join("cp.json"),
@@ -887,7 +887,7 @@ async fn test_start_device_login_fails_when_no_active_company() {
     let cloud_server = MockServer::start().await;
     let dir = tempfile::tempdir().unwrap();
 
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         tally_port,
         Some(cloud_server.uri()),
         dir.path().join("cp.json"),
@@ -950,7 +950,7 @@ async fn test_connection_id_stored_and_survives_token_revocation_for_re_pairing(
         .await;
 
     let dir = tempfile::tempdir().unwrap();
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         tally_port,
         Some(cloud_server.uri()),
         dir.path().join("cp.json"),
@@ -958,7 +958,7 @@ async fn test_connection_id_stored_and_survives_token_revocation_for_re_pairing(
     .unwrap();
 
     // Store active session to poll
-    let initial_session = fininsight_tally_agent_lib::device_auth::DeviceAuthSession {
+    let initial_session = veebooks_tally_connector_lib::device_auth::DeviceAuthSession {
         device_code: "dev-init".into(),
         user_code: "USER-INIT".into(),
         verification_uri: "http://example.com/device".into(),
@@ -1020,7 +1020,7 @@ async fn test_fresh_agent_omits_previous_connection_id() {
         .await;
 
     let dir = tempfile::tempdir().unwrap();
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         tally_port,
         Some(cloud_server.uri()),
         dir.path().join("cp.json"),
@@ -1041,7 +1041,7 @@ async fn test_disconnect_clears_token_and_connection_id() {
     let _ = Vault::store_connection_id("conn-to-delete-456");
 
     let dir = tempfile::tempdir().unwrap();
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         9000,
         None,
         dir.path().join("cp.json"),
@@ -1110,9 +1110,9 @@ async fn test_agent_restart_loads_profile_and_blocks_wrong_guid() {
     let base_path = dir.path().join("profiles.json");
 
     // Profile store has company A with GUID "guid-company-A"
-    let profile_store = fininsight_tally_agent_lib::checkpoint::ProfileStore::new(base_path.clone());
+    let profile_store = veebooks_tally_connector_lib::checkpoint::ProfileStore::new(base_path.clone());
     profile_store
-        .save(&fininsight_tally_agent_lib::checkpoint::ConnectionProfile {
+        .save(&veebooks_tally_connector_lib::checkpoint::ConnectionProfile {
             connection_id: "conn-123".into(),
             company_guid: Some("guid-company-A".into()),
             company_name: "Acme Corp Ltd".into(),
@@ -1136,7 +1136,7 @@ async fn test_agent_restart_loads_profile_and_blocks_wrong_guid() {
         .await;
 
     // Simulate Agent startup (restarting after profile was persisted)
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         tally_port,
         None,
         base_path,
@@ -1226,9 +1226,9 @@ async fn test_disconnect_preserves_checkpoint_file() {
     let profile_file = dir.path().join("profiles.json");
     let checkpoint_file = dir.path().join("checkpoints").join("checkpoint_conn-keep-me.json");
 
-    let profile_store = fininsight_tally_agent_lib::checkpoint::ProfileStore::new(profile_file.clone());
+    let profile_store = veebooks_tally_connector_lib::checkpoint::ProfileStore::new(profile_file.clone());
     profile_store
-        .save(&fininsight_tally_agent_lib::checkpoint::ConnectionProfile {
+        .save(&veebooks_tally_connector_lib::checkpoint::ConnectionProfile {
             connection_id: "conn-keep-me".into(),
             company_guid: Some("guid-keep-me".into()),
             company_name: "Keep Me Corp".into(),
@@ -1249,7 +1249,7 @@ async fn test_disconnect_preserves_checkpoint_file() {
     let _ = Vault::store_token_for("conn-keep-me", "token-keep-me");
     let _ = Vault::store_connection_id("conn-keep-me");
 
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         9000,
         None,
         profile_file.clone(),
@@ -1846,7 +1846,7 @@ async fn test_inactive_company_can_be_paired_while_another_company_active() {
         .await;
 
     let dir = tempfile::tempdir().unwrap();
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         tally_port,
         Some(cloud_server.uri()),
         dir.path().join("profiles.json"),
@@ -1915,7 +1915,7 @@ async fn test_democorp_data_can_never_be_pushed_through_thunderclaps_connection(
 
     let dir = tempfile::tempdir().unwrap();
     let base_path = dir.path().join("profiles.json");
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         tally_port,
         Some(cloud_server.uri()),
         base_path,
@@ -1925,7 +1925,7 @@ async fn test_democorp_data_can_never_be_pushed_through_thunderclaps_connection(
     // Save ThunderClaps connection profile
     agent_state
         .profile_store
-        .save(&fininsight_tally_agent_lib::checkpoint::ConnectionProfile {
+        .save(&veebooks_tally_connector_lib::checkpoint::ConnectionProfile {
             connection_id: "conn-thunder-222".into(),
             company_guid: Some("guid-thunder-222".into()),
             company_name: "ThunderClaps".into(),
@@ -1961,9 +1961,9 @@ async fn test_restart_preserves_multiple_company_profiles_and_tokens() {
     let dir = tempfile::tempdir().unwrap();
     let profiles_file = dir.path().join("profiles.json");
 
-    let profile_store = fininsight_tally_agent_lib::checkpoint::ProfileStore::new(profiles_file.clone());
+    let profile_store = veebooks_tally_connector_lib::checkpoint::ProfileStore::new(profiles_file.clone());
     profile_store
-        .save(&fininsight_tally_agent_lib::checkpoint::ConnectionProfile {
+        .save(&veebooks_tally_connector_lib::checkpoint::ConnectionProfile {
             connection_id: "conn-demo-111".into(),
             company_guid: Some("guid-demo-111".into()),
             company_name: "DemoCorp".into(),
@@ -1972,7 +1972,7 @@ async fn test_restart_preserves_multiple_company_profiles_and_tokens() {
         .unwrap();
 
     profile_store
-        .save(&fininsight_tally_agent_lib::checkpoint::ConnectionProfile {
+        .save(&veebooks_tally_connector_lib::checkpoint::ConnectionProfile {
             connection_id: "conn-thunder-222".into(),
             company_guid: Some("guid-thunder-222".into()),
             company_name: "ThunderClaps".into(),
@@ -2004,7 +2004,7 @@ async fn test_restart_preserves_multiple_company_profiles_and_tokens() {
         .unwrap();
 
     // Simulate Agent restart
-    let restarted_agent = fininsight_tally_agent_lib::AgentState::with_options(
+    let restarted_agent = veebooks_tally_connector_lib::AgentState::with_options(
         9000,
         None,
         profiles_file,
@@ -2091,7 +2091,7 @@ async fn test_active_company_dynamic_transitions_a_b_c_d() {
 
     let dir = tempfile::tempdir().unwrap();
     let profiles_file = dir.path().join("profiles.json");
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         tally_port,
         None,
         profiles_file,
@@ -2101,7 +2101,7 @@ async fn test_active_company_dynamic_transitions_a_b_c_d() {
     // Setup 2 connected profiles: DemoCorp and ThunderClaps. WireSnaks is unconnected.
     agent_state
         .profile_store
-        .save(&fininsight_tally_agent_lib::checkpoint::ConnectionProfile {
+        .save(&veebooks_tally_connector_lib::checkpoint::ConnectionProfile {
             connection_id: "conn-demo-111".into(),
             company_guid: Some("guid-demo-111".into()),
             company_name: "DemoCorp".into(),
@@ -2111,7 +2111,7 @@ async fn test_active_company_dynamic_transitions_a_b_c_d() {
 
     agent_state
         .profile_store
-        .save(&fininsight_tally_agent_lib::checkpoint::ConnectionProfile {
+        .save(&veebooks_tally_connector_lib::checkpoint::ConnectionProfile {
             connection_id: "conn-thunder-222".into(),
             company_guid: Some("guid-thunder-222".into()),
             company_name: "ThunderClaps".into(),
@@ -2195,7 +2195,7 @@ async fn test_multicompany_democorp_profitcorp_thunderclaps_full_lifecycle() {
     let tally_server = MockServer::start().await;
     let tally_port = tally_server.address().port();
 
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         tally_port,
         Some(cloud_server.uri()),
         profiles_file.clone(),
@@ -2277,7 +2277,7 @@ async fn test_multicompany_democorp_profitcorp_thunderclaps_full_lifecycle() {
     assert_eq!(cp_store_demo.load().unwrap().last_known_alter_id, 207);
 
     // 9. Restart restores all companies
-    let restarted_agent = fininsight_tally_agent_lib::AgentState::with_options(
+    let restarted_agent = veebooks_tally_connector_lib::AgentState::with_options(
         tally_port,
         Some(cloud_server.uri()),
         profiles_file.clone(),
@@ -2322,7 +2322,7 @@ async fn test_tally_offline_preserves_connected_state_and_recovers_cleanly() {
     // Tally server that is initially offline (using unused port)
     let offline_port = 59990;
 
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         offline_port,
         None,
         profiles_file,
@@ -2332,7 +2332,7 @@ async fn test_tally_offline_preserves_connected_state_and_recovers_cleanly() {
     // Setup connected profiles
     agent_state
         .profile_store
-        .save(&fininsight_tally_agent_lib::checkpoint::ConnectionProfile {
+        .save(&veebooks_tally_connector_lib::checkpoint::ConnectionProfile {
             connection_id: "conn-demo-111".into(),
             company_guid: Some("guid-demo-111".into()),
             company_name: "DemoCorp".into(),
@@ -2342,7 +2342,7 @@ async fn test_tally_offline_preserves_connected_state_and_recovers_cleanly() {
 
     agent_state
         .profile_store
-        .save(&fininsight_tally_agent_lib::checkpoint::ConnectionProfile {
+        .save(&veebooks_tally_connector_lib::checkpoint::ConnectionProfile {
             connection_id: "conn-profit-222".into(),
             company_guid: Some("guid-profit-222".into()),
             company_name: "ProfitCorp".into(),
@@ -2391,15 +2391,15 @@ fn test_index_html_removes_empty_state_and_check_tally_now() {
 
 #[tokio::test]
 async fn test_discovery_reconciliation_lifecycle() {
-    use fininsight_tally_agent_lib::tally_schema::DiscoveredCompany;
-    use fininsight_tally_agent_lib::checkpoint::ConnectionProfile;
+    use veebooks_tally_connector_lib::tally_schema::DiscoveredCompany;
+    use veebooks_tally_connector_lib::checkpoint::ConnectionProfile;
 
     let _guard = VAULT_TEST_LOCK.lock().await;
 
     let dir = tempfile::tempdir().unwrap();
     let profiles_file = dir.path().join("profiles.json");
 
-    let agent_state = fininsight_tally_agent_lib::AgentState::with_options(
+    let agent_state = veebooks_tally_connector_lib::AgentState::with_options(
         9000,
         None,
         profiles_file,
@@ -2415,7 +2415,7 @@ async fn test_discovery_reconciliation_lifecycle() {
     }).unwrap();
     Vault::store_token_for("conn-demo", "token-demo-xyz").unwrap();
     let cp_demo = agent_state.checkpoint_store_for_connection("conn-demo");
-    cp_demo.save(&fininsight_tally_agent_lib::checkpoint::Checkpoint {
+    cp_demo.save(&veebooks_tally_connector_lib::checkpoint::Checkpoint {
         connection_id: Some("conn-demo".into()),
         last_known_alter_id: 207,
         last_successful_sync: Some("2026-09-09T10:00:00Z".into()),
@@ -2431,7 +2431,7 @@ async fn test_discovery_reconciliation_lifecycle() {
     }).unwrap();
     Vault::store_token_for("conn-wire", "token-wire-abc").unwrap();
     let cp_wire = agent_state.checkpoint_store_for_connection("conn-wire");
-    cp_wire.save(&fininsight_tally_agent_lib::checkpoint::Checkpoint {
+    cp_wire.save(&veebooks_tally_connector_lib::checkpoint::Checkpoint {
         connection_id: Some("conn-wire".into()),
         last_known_alter_id: 150,
         last_successful_sync: Some("2026-09-09T11:00:00Z".into()),
@@ -2445,7 +2445,7 @@ async fn test_discovery_reconciliation_lifecycle() {
         DiscoveredCompany { company_name: "WireSnaks".into(), company_guid: Some("guid-wire".into()), alter_id: 150 },
         DiscoveredCompany { company_name: "UnconnectedExtra".into(), company_guid: Some("guid-extra".into()), alter_id: 10 },
     ];
-    let active_a = fininsight_tally_agent_lib::tally_schema::CompanyInfo {
+    let active_a = veebooks_tally_connector_lib::tally_schema::CompanyInfo {
         company_name: "DemoCorp".into(),
         company_guid: Some("guid-demo".into()),
         alter_id: 207,
@@ -2478,7 +2478,7 @@ async fn test_discovery_reconciliation_lifecycle() {
         DiscoveredCompany { company_name: "DemoCorp".into(), company_guid: Some("guid-demo".into()), alter_id: 207 },
         DiscoveredCompany { company_name: "ProfitCorp".into(), company_guid: Some("guid-profit".into()), alter_id: 50 },
     ];
-    let active_b = fininsight_tally_agent_lib::tally_schema::CompanyInfo {
+    let active_b = veebooks_tally_connector_lib::tally_schema::CompanyInfo {
         company_name: "ProfitCorp".into(),
         company_guid: Some("guid-profit".into()),
         alter_id: 50,
@@ -2523,7 +2523,7 @@ async fn test_discovery_reconciliation_lifecycle() {
     }).unwrap();
     Vault::store_token_for("conn-profit", "token-profit-999").unwrap();
     let cp_profit = agent_state.checkpoint_store_for_connection("conn-profit");
-    cp_profit.save(&fininsight_tally_agent_lib::checkpoint::Checkpoint {
+    cp_profit.save(&veebooks_tally_connector_lib::checkpoint::Checkpoint {
         connection_id: Some("conn-profit".into()),
         last_known_alter_id: 50,
         last_successful_sync: None,
@@ -2566,7 +2566,7 @@ async fn test_discovery_reconciliation_lifecycle() {
 async fn test_token_stored_and_retrieved_under_same_connection_id() {
     let dir = tempfile::tempdir().unwrap();
     let profile_path = dir.path().join("profiles.json");
-    let state = fininsight_tally_agent_lib::AgentState::with_options(9000, None, profile_path).unwrap();
+    let state = veebooks_tally_connector_lib::AgentState::with_options(9000, None, profile_path).unwrap();
 
     let cid = "conn-e2e-demo-1";
     let token = "agt_secret_token_123456789";
@@ -2598,7 +2598,7 @@ async fn test_token_stored_and_retrieved_under_same_connection_id() {
 async fn test_re_pairing_replaces_old_profile_and_cleans_up_obsolete_token() {
     let dir = tempfile::tempdir().unwrap();
     let profile_path = dir.path().join("profiles.json");
-    let state = fininsight_tally_agent_lib::AgentState::with_options(9000, None, profile_path).unwrap();
+    let state = veebooks_tally_connector_lib::AgentState::with_options(9000, None, profile_path).unwrap();
 
     let old_cid = "conn-old-111";
     let old_token = "agt_old_token_111";
@@ -2645,7 +2645,7 @@ async fn test_re_pairing_replaces_old_profile_and_cleans_up_obsolete_token() {
 async fn test_multicompany_token_isolation_democorp_and_profitcorp() {
     let dir = tempfile::tempdir().unwrap();
     let profile_path = dir.path().join("profiles.json");
-    let state = fininsight_tally_agent_lib::AgentState::with_options(9000, None, profile_path).unwrap();
+    let state = veebooks_tally_connector_lib::AgentState::with_options(9000, None, profile_path).unwrap();
 
     let cid_a = "conn-democorp-a";
     let token_a = "agt_token_democorp_aaa";
@@ -2679,13 +2679,13 @@ async fn test_restart_persistence_loads_profiles_and_retrieves_vault_tokens() {
 
     // 1. First agent instance pairs company
     {
-        let state1 = fininsight_tally_agent_lib::AgentState::with_options(9000, None, profile_path.clone()).unwrap();
+        let state1 = veebooks_tally_connector_lib::AgentState::with_options(9000, None, profile_path.clone()).unwrap();
         state1.complete_pairing_for_company(cid, token, "RestartCorp", Some("guid-restart")).await.unwrap();
     }
 
     // 2. Simulate agent close & restart: create fresh AgentState pointing to same profile_path
     {
-        let state2 = fininsight_tally_agent_lib::AgentState::with_options(9000, None, profile_path.clone()).unwrap();
+        let state2 = veebooks_tally_connector_lib::AgentState::with_options(9000, None, profile_path.clone()).unwrap();
         let profiles = state2.profile_store.load_all().unwrap();
         assert_eq!(profiles.len(), 1);
         assert_eq!(profiles[0].connection_id, cid);
@@ -2717,7 +2717,7 @@ async fn test_backend_401_explicit_revocation_vs_transient_failure() {
         .unwrap()
         .with_token("revoked-token");
 
-    let payload = fininsight_tally_agent_lib::cloud_client::HeartbeatPayload {
+    let payload = veebooks_tally_connector_lib::cloud_client::HeartbeatPayload {
         tally_reachable: true,
         agent_version: "1.0.0".into(),
         last_known_alter_id: 0,
@@ -2726,7 +2726,7 @@ async fn test_backend_401_explicit_revocation_vs_transient_failure() {
     };
 
     let err = client.heartbeat(&payload).await.unwrap_err();
-    assert!(matches!(err, fininsight_tally_agent_lib::errors::ApiError::TokenRevoked));
+    assert!(matches!(err, veebooks_tally_connector_lib::errors::ApiError::TokenRevoked));
 
     // 2. Non-auth 401 (e.g. gateway HTML or proxy) -> HeartbeatFailed(401), NOT TokenRevoked
     let server2 = MockServer::start().await;
@@ -2741,7 +2741,7 @@ async fn test_backend_401_explicit_revocation_vs_transient_failure() {
         .with_token("valid-token");
 
     let err2 = client2.heartbeat(&payload).await.unwrap_err();
-    assert!(matches!(err2, fininsight_tally_agent_lib::errors::ApiError::HeartbeatFailed(401)));
+    assert!(matches!(err2, veebooks_tally_connector_lib::errors::ApiError::HeartbeatFailed(401)));
 }
 
 #[tokio::test]
@@ -2749,7 +2749,7 @@ async fn test_tally_offline_preserves_profile_token_and_checkpoint() {
     let dir = tempfile::tempdir().unwrap();
     let profile_path = dir.path().join("profiles.json");
     // Pick an unused port where no Tally is running
-    let state = fininsight_tally_agent_lib::AgentState::with_options(59999, None, profile_path).unwrap();
+    let state = veebooks_tally_connector_lib::AgentState::with_options(59999, None, profile_path).unwrap();
 
     let cid = "conn-offline-test";
     let token = "agt_offline_token_333";
@@ -2779,10 +2779,10 @@ async fn test_sync_and_heartbeat_fail_not_paired_when_connection_token_missing_e
 
     let dir = tempfile::tempdir().unwrap();
     let profile_path = dir.path().join("profiles.json");
-    let state = fininsight_tally_agent_lib::AgentState::with_options(9000, None, profile_path).unwrap();
+    let state = veebooks_tally_connector_lib::AgentState::with_options(9000, None, profile_path).unwrap();
 
     let cid = "conn-missing-token-123";
-    state.profile_store.save(&fininsight_tally_agent_lib::checkpoint::ConnectionProfile {
+    state.profile_store.save(&veebooks_tally_connector_lib::checkpoint::ConnectionProfile {
         connection_id: cid.into(),
         company_guid: Some("guid-missing-tok".into()),
         company_name: "MissingTokenCorp".into(),
@@ -2797,13 +2797,13 @@ async fn test_sync_and_heartbeat_fail_not_paired_when_connection_token_missing_e
     assert!(sync_res.is_err(), "Sync must fail when per-connection token is missing");
     let err = sync_res.unwrap_err();
     match err {
-        fininsight_tally_agent_lib::errors::AgentError::Api(fininsight_tally_agent_lib::errors::ApiError::NotPaired) => {}
+        veebooks_tally_connector_lib::errors::AgentError::Api(veebooks_tally_connector_lib::errors::ApiError::NotPaired) => {}
         other => panic!("Expected ApiError::NotPaired, got: {:?}", other),
     }
 
     // 2. CloudClient created for this connection must fail with NotPaired on heartbeat
     let cloud = state.new_cloud_client().unwrap(); // No token attached
-    let hb_res = cloud.heartbeat(&fininsight_tally_agent_lib::cloud_client::HeartbeatPayload {
+    let hb_res = cloud.heartbeat(&veebooks_tally_connector_lib::cloud_client::HeartbeatPayload {
         tally_reachable: false,
         agent_version: "0.1.0".into(),
         last_known_alter_id: 0,
@@ -2811,7 +2811,7 @@ async fn test_sync_and_heartbeat_fail_not_paired_when_connection_token_missing_e
         last_successful_sync_at: None,
     }).await;
     assert!(
-        matches!(hb_res, Err(fininsight_tally_agent_lib::errors::ApiError::NotPaired)),
+        matches!(hb_res, Err(veebooks_tally_connector_lib::errors::ApiError::NotPaired)),
         "Heartbeat must fail with NotPaired when bearer_token is not attached, ignoring legacy token"
     );
 
@@ -2834,7 +2834,7 @@ async fn test_disconnect_attempts_revoke_and_succeeds_even_if_backend_fails() {
 
     let dir = tempfile::tempdir().unwrap();
     let profile_path = dir.path().join("profiles.json");
-    let state = fininsight_tally_agent_lib::AgentState::with_options(
+    let state = veebooks_tally_connector_lib::AgentState::with_options(
         9000,
         Some(cloud_server.uri()),
         profile_path,
@@ -2874,7 +2874,7 @@ async fn test_client_side_backoff_on_repeated_sync_failure_and_reset_on_success(
 
     let dir = tempfile::tempdir().unwrap();
     let profile_path = dir.path().join("profiles.json");
-    let state = fininsight_tally_agent_lib::AgentState::with_options(9000, None, profile_path).unwrap();
+    let state = veebooks_tally_connector_lib::AgentState::with_options(9000, None, profile_path).unwrap();
 
     let cid = "conn-backoff-test";
 

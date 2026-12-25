@@ -1,8 +1,8 @@
 //! Performance benchmark and fallback tests for TDL-based custom reports.
 
 use std::time::Instant;
-use fininsight_tally_agent_lib::tally_client::{TallyClient, TallyEndpoint};
-use fininsight_tally_agent_lib::tally_schema::{adapter_for_xml, VoucherRecord};
+use veebooks_tally_connector_lib::tally_client::{TallyClient, TallyEndpoint};
+use veebooks_tally_connector_lib::tally_schema::{adapter_for_xml, VoucherRecord};
 use wiremock::matchers::{body_string_contains, method};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 

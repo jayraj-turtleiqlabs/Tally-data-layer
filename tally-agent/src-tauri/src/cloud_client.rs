@@ -14,7 +14,7 @@ use crate::redact::redact;
 /// Resolved at runtime via FININSIGHT_API_BASE env var, falling back to production base.
 pub fn api_base_url() -> String {
     let base_url = std::env::var("FININSIGHT_API_BASE")
-        .unwrap_or_else(|_| "https://fin.turtleiqlabs.com".to_string());
+        .unwrap_or_else(|_| "https://veebooks.in".to_string());
     base_url
 }
 
@@ -148,6 +148,16 @@ fn is_explicit_token_revocation(status: reqwest::StatusCode, body: &str) -> bool
         || !body_trimmed.starts_with('{')
 }
 
+/// Strip HTML bodies (e.g. nginx 502 pages) down to a short status-only message.
+fn sanitize_error_body(status: reqwest::StatusCode, body: &str) -> String {
+    let trimmed = body.trim();
+    if trimmed.starts_with("<!DOCTYPE") || trimmed.starts_with("<html") || trimmed.starts_with("<HTML") {
+        format!("{} (server returned an HTML error page)", status)
+    } else {
+        redact(trimmed).to_string()
+    }
+}
+
 fn reqwest_error(e: reqwest::Error) -> ApiError {
     if e.is_timeout() {
         ApiError::Network(format!("Request timed out: {}", e))
@@ -169,7 +179,7 @@ impl CloudClient {
 
     pub fn with_timeouts(timeout: Duration, connect_timeout: Duration) -> Result<Self, ApiError> {
         let base = api_base_url();
-        log::info!("FinInsight Agent using API base: {}", base);
+        log::info!("VeeBooks Agent using API base: {}", base);
         let http = Client::builder()
             .timeout(timeout)
             .connect_timeout(connect_timeout)
@@ -282,7 +292,7 @@ impl CloudClient {
             return Err(ApiError::InvalidResponse(format!(
                 "Device initiate failed with HTTP {}: {}",
                 status,
-                redact(&text)
+                sanitize_error_body(status, &text)
             )));
         }
 
@@ -316,7 +326,7 @@ impl CloudClient {
             return Err(ApiError::InvalidResponse(format!(
                 "Device poll HTTP {}: {}",
                 status,
-                redact(&text)
+                sanitize_error_body(status, &text)
             )));
         }
 

@@ -1,7 +1,7 @@
 //! Redacted rotating file logger.
 //!
 //! Dual-dispatch architecture:
-//! - Full detailed diagnostic logs (Trace, Debug, Info, Warn, Error) are written to `%LOCALAPPDATA%\FinInsight\TallyAgent\logs\tally-agent.log`.
+//! - Full detailed diagnostic logs (Trace, Debug, Info, Warn, Error) are written to `%LOCALAPPDATA%\VeeBooks\TallyConnector\logs\tally-agent.log`.
 //! - Clean, important lifecycle info and errors (Info, Warn, Error) are printed to terminal.
 //! - Routine/continuous debug logs (heartbeats, CompanyInfo pings, raw XML responses, poll ticks) go to file only.
 
@@ -102,8 +102,8 @@ impl log::Log for AgentLogger {
 
 pub fn default_log_path() -> Option<PathBuf> {
     dirs::data_local_dir().map(|d| {
-        d.join("FinInsight")
-            .join("TallyAgent")
+        d.join("VeeBooks")
+            .join("TallyConnector")
             .join("logs")
             .join("tally-agent.log")
     })

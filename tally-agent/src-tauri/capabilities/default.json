@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capabilities for FinInsight Tally Agent",
+  "description": "Default capabilities for VeeBooks Tally Connector",
   "windows": ["main"],
   "permissions": [
     "core:default",

@@ -1,5 +1,5 @@
 {
-  "name": "fininsight-tally-agent",
+  "name": "veebooks-tally-connector",
   "private": true,
   "version": "0.1.0",
   "type": "module",

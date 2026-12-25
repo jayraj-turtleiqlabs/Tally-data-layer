@@ -1,5 +1,6 @@
 pub mod auto_sync;
 pub mod autostart;
+pub mod backup;
 pub mod checkpoint;
 pub mod cloud_client;
 pub mod device_auth;
@@ -17,6 +18,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use tauri::Emitter;
 use tokio::sync::{Mutex, RwLock};
 use tokio::time::{interval, Duration};
 
@@ -817,12 +819,18 @@ impl AgentState {
         let cloud = self.new_cloud_client()?.with_token(&token);
         let conn_checkpoint_store = self.checkpoint_store_for_connection(connection_id);
 
+        let backup_path = self.settings_store.load()
+            .ok()
+            .and_then(|s| s.backup_path)
+            .map(std::path::PathBuf::from);
+
         let orch = SyncOrchestrator::new(tally, cloud, conn_checkpoint_store.clone())
             .with_expected_profile(
                 Some(profile.company_name.clone()),
                 profile.company_guid.clone(),
                 Some(connection_id.to_string()),
-            );
+            )
+            .with_backup_path(backup_path);
 
         let checkpoint = conn_checkpoint_store.load().unwrap_or_default();
         if checkpoint.backfill_complete {
@@ -1006,7 +1014,7 @@ impl AgentState {
     }
 }
 
-pub fn spawn_heartbeat_loop(state: Arc<AgentState>) {
+pub fn spawn_heartbeat_loop(app_handle: tauri::AppHandle, state: Arc<AgentState>) {
     tauri::async_runtime::spawn(async move {
         let mut discovery_ticker = interval(Duration::from_secs(DISCOVERY_INTERVAL_SECS));
         let mut heartbeat_ticker = interval(Duration::from_secs(HEARTBEAT_INTERVAL_SECS));
@@ -1084,6 +1092,7 @@ pub fn spawn_heartbeat_loop(state: Arc<AgentState>) {
                             Err(ApiError::TokenRevoked) => {
                                 log::warn!("[heartbeat] Confirmed token revocation from backend for connection_id='{}'. Clearing credentials.", cid);
                                 state.handle_token_revoked_for_connection(cid).await;
+                                let _ = app_handle.emit("connection-revoked", cid);
                             }
                             Err(e) => {
                                 let backoff = state.record_connection_failure(cid).await;

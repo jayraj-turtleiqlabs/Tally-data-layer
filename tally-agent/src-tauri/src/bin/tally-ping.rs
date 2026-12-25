@@ -2,7 +2,7 @@
 //! Connects to local Tally, logs company info and ALTERID to stdout.
 //! Usage: cargo run --bin tally-ping [--port 9000]
 
-use fininsight_tally_agent_lib::tally_client::{TallyClient, TallyEndpoint};
+use veebooks_tally_connector_lib::tally_client::{TallyClient, TallyEndpoint};
 
 #[tokio::main]
 async fn main() {
