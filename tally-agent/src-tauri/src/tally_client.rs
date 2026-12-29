@@ -156,8 +156,8 @@ impl TallyClient {
             }
 
             let adapter = adapter_for_xml(&xml);
-            let records = match adapter.parse_vouchers(&xml) {
-                Ok(r) => r,
+            let records: Vec<_> = match adapter.parse_vouchers(&xml) {
+                Ok(r) => r.into_iter().filter(|v| v.alter_id > 0).collect(),
                 Err(e) => {
                     log::warn!("[paged_vouchers] Parse failed for page from={}, to={}: {}", from, to, e);
                     break;
@@ -170,11 +170,11 @@ impl TallyClient {
                 let next_to = next_from + page_size;
                 let probe_xml = self.send_paged_voucher_request(Some(next_from), Some(next_to)).await?;
                 let probe_adapter = adapter_for_xml(&probe_xml);
-                let probe_records = probe_adapter.parse_vouchers(&probe_xml).unwrap_or_default();
+                let probe_records: Vec<_> = probe_adapter.parse_vouchers(&probe_xml).unwrap_or_default()
+                    .into_iter().filter(|v| v.alter_id > 0).collect();
                 if probe_records.is_empty() {
                     break;
                 }
-                // There were records after the gap — continue from here
                 let max_id = probe_records.iter().map(|r| r.alter_id).max().unwrap_or(next_to);
                 all_xml.push(probe_xml);
                 all_records.extend(probe_records);
@@ -190,11 +190,21 @@ impl TallyClient {
 
             all_xml.push(xml);
             all_records.extend(records);
-            // Guard against no-progress loops (max_id at or below current from)
             from = if max_id <= from { to } else { max_id };
         }
 
         log::info!("[paged_vouchers] Total: {} vouchers in {} pages", all_records.len(), all_xml.len());
+
+        // Tally EDU does not support ALTERID filters; fall back to unfiltered export
+        if all_records.is_empty() {
+            log::warn!("[paged_vouchers] Paged export returned 0 records; trying unfiltered fallback");
+            let (records, xml) = self.export_vouchers_inner().await?;
+            if !records.is_empty() {
+                log::info!("[paged_vouchers] Unfiltered fallback returned {} vouchers", records.len());
+                return Ok((records, vec![xml]));
+            }
+        }
+
         Ok((all_records, all_xml))
     }
 
@@ -213,8 +223,8 @@ impl TallyClient {
             }
 
             let adapter = adapter_for_xml(&xml);
-            let records = match adapter.parse_ledgers(&xml) {
-                Ok(r) => r,
+            let records: Vec<_> = match adapter.parse_ledgers(&xml) {
+                Ok(r) => r.into_iter().filter(|l| l.alter_id > 0).collect(),
                 Err(e) => {
                     log::warn!("[paged_ledgers] Parse failed for page from={}, to={}: {}", from, to, e);
                     break;
@@ -226,7 +236,8 @@ impl TallyClient {
                 let next_to = next_from + page_size;
                 let probe_xml = self.send_paged_ledger_request(Some(next_from), Some(next_to)).await?;
                 let probe_adapter = adapter_for_xml(&probe_xml);
-                let probe_records = probe_adapter.parse_ledgers(&probe_xml).unwrap_or_default();
+                let probe_records: Vec<_> = probe_adapter.parse_ledgers(&probe_xml).unwrap_or_default()
+                    .into_iter().filter(|l| l.alter_id > 0).collect();
                 if probe_records.is_empty() {
                     break;
                 }
@@ -249,6 +260,17 @@ impl TallyClient {
         }
 
         log::info!("[paged_ledgers] Total: {} ledgers in {} pages", all_records.len(), all_xml.len());
+
+        // Tally EDU does not support ALTERID filters; fall back to unfiltered export
+        if all_records.is_empty() {
+            log::warn!("[paged_ledgers] Paged export returned 0 records; trying unfiltered fallback");
+            let (records, xml) = self.export_ledgers_inner().await?;
+            if !records.is_empty() {
+                log::info!("[paged_ledgers] Unfiltered fallback returned {} ledgers", records.len());
+                return Ok((records, vec![xml]));
+            }
+        }
+
         Ok((all_records, all_xml))
     }
 
@@ -256,24 +278,34 @@ impl TallyClient {
         use crate::tally_envelope::{ExportEnvelope, ExportReport};
         let custom_env = ExportEnvelope::build_range(ExportReport::CustomVouchers, from, to);
         match self.send_export(&custom_env, self.export_timeout.as_secs()).await {
-            Ok(xml) if !is_tally_error_response(&xml) => Ok(xml),
-            _ => {
-                let default_env = ExportEnvelope::build_range(ExportReport::Vouchers, from, to);
-                self.send_export(&default_env, self.export_timeout.as_secs()).await
+            Ok(xml) if !is_tally_error_response(&xml) => {
+                let adapter = adapter_for_xml(&xml);
+                if adapter.parse_vouchers(&xml).map_or(false, |r| !r.is_empty()) {
+                    return Ok(xml);
+                }
+                log::warn!("[paged_vouchers] Custom TDL returned unparseable/empty data; falling back to collection export");
             }
+            _ => {}
         }
+        let default_env = ExportEnvelope::build_range(ExportReport::Vouchers, from, to);
+        self.send_export(&default_env, self.export_timeout.as_secs()).await
     }
 
     async fn send_paged_ledger_request(&self, from: Option<u64>, to: Option<u64>) -> Result<String, TallyError> {
         use crate::tally_envelope::{ExportEnvelope, ExportReport};
         let custom_env = ExportEnvelope::build_range(ExportReport::CustomLedgers, from, to);
         match self.send_export(&custom_env, self.export_timeout.as_secs()).await {
-            Ok(xml) if !is_tally_error_response(&xml) => Ok(xml),
-            _ => {
-                let default_env = ExportEnvelope::build_range(ExportReport::Ledgers, from, to);
-                self.send_export(&default_env, self.export_timeout.as_secs()).await
+            Ok(xml) if !is_tally_error_response(&xml) => {
+                let adapter = adapter_for_xml(&xml);
+                if adapter.parse_ledgers(&xml).map_or(false, |r| !r.is_empty()) {
+                    return Ok(xml);
+                }
+                log::warn!("[paged_ledgers] Custom TDL returned unparseable/empty data; falling back to collection export");
             }
+            _ => {}
         }
+        let default_env = ExportEnvelope::build_range(ExportReport::Ledgers, from, to);
+        self.send_export(&default_env, self.export_timeout.as_secs()).await
     }
 
     async fn export_ledgers_inner(&self) -> Result<(Vec<LedgerRecord>, String), TallyError> {
