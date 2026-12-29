@@ -147,6 +147,7 @@ pub struct AgentState {
     pub connection_backoffs: RwLock<HashMap<String, ConnectionBackoff>>,
     pub settings_store: SettingsStore,
     pub sync_reminder: RwLock<SyncReminderState>,
+    pub app_handle: RwLock<Option<tauri::AppHandle>>,
 }
 
 pub fn matches_company(
@@ -257,7 +258,12 @@ impl AgentState {
             connection_backoffs: RwLock::new(HashMap::new()),
             settings_store,
             sync_reminder: RwLock::new(SyncReminderState::default()),
+            app_handle: RwLock::new(None),
         })
+    }
+
+    pub async fn set_app_handle(&self, handle: tauri::AppHandle) {
+        *self.app_handle.write().await = Some(handle);
     }
 
     pub fn checkpoint_store_for_connection(&self, connection_id: &str) -> CheckpointStore {
@@ -824,13 +830,17 @@ impl AgentState {
             .and_then(|s| s.backup_path)
             .map(std::path::PathBuf::from);
 
-        let orch = SyncOrchestrator::new(tally, cloud, conn_checkpoint_store.clone())
+        let mut orch = SyncOrchestrator::new(tally, cloud, conn_checkpoint_store.clone())
             .with_expected_profile(
                 Some(profile.company_name.clone()),
                 profile.company_guid.clone(),
                 Some(connection_id.to_string()),
             )
             .with_backup_path(backup_path);
+
+        if let Some(handle) = self.app_handle.read().await.clone() {
+            orch = orch.with_app_handle(handle);
+        }
 
         let checkpoint = conn_checkpoint_store.load().unwrap_or_default();
         if checkpoint.backfill_complete {

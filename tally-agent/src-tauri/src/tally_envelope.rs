@@ -174,12 +174,28 @@ pub const TDL_CUSTOM_LEDGERS_REPORT: &str = r#"          <REPORT NAME="FinInsigh
 
 impl ExportEnvelope {
     pub fn build(report: ExportReport, alter_id_from: Option<u64>) -> Self {
-        let (filter_element, system_formula) = match alter_id_from {
-            Some(id) => (
+        Self::build_range(report, alter_id_from, None)
+    }
+
+    /// Build with an optional ALTERID ceiling for paginated fetches.
+    pub fn build_range(report: ExportReport, alter_id_from: Option<u64>, alter_id_to: Option<u64>) -> Self {
+        let (filter_element, system_formula) = match (alter_id_from, alter_id_to) {
+            (Some(from), Some(to)) => (
+                "\n            <FILTERS>AlterIdFilter, AlterIdCeiling</FILTERS>".to_string(),
+                format!(
+                    "\n          <SYSTEM TYPE=\"Formulae\" NAME=\"AlterIdFilter\">$AlterID &gt; {from}</SYSTEM>\
+                     \n          <SYSTEM TYPE=\"Formulae\" NAME=\"AlterIdCeiling\">$AlterID &lt;= {to}</SYSTEM>"
+                ),
+            ),
+            (Some(id), None) => (
                 "\n            <FILTERS>AlterIdFilter</FILTERS>".to_string(),
                 format!("\n          <SYSTEM TYPE=\"Formulae\" NAME=\"AlterIdFilter\">$AlterID &gt; {id}</SYSTEM>"),
             ),
-            None => (String::new(), String::new()),
+            (None, Some(to)) => (
+                "\n            <FILTERS>AlterIdCeiling</FILTERS>".to_string(),
+                format!("\n          <SYSTEM TYPE=\"Formulae\" NAME=\"AlterIdCeiling\">$AlterID &lt;= {to}</SYSTEM>"),
+            ),
+            (None, None) => (String::new(), String::new()),
         };
 
         let xml = match report {
@@ -473,5 +489,30 @@ mod tests {
         let env = ExportEnvelope::build(ExportReport::Ledgers, None);
         assert!(!env.xml.contains("<FILTERS>"));
         assert!(!env.xml.contains("<SYSTEM TYPE=\"Formulae\""));
+    }
+
+    #[test]
+    fn build_range_produces_two_bound_filter() {
+        let env = ExportEnvelope::build_range(ExportReport::CustomVouchers, Some(100), Some(600));
+        assert!(
+            env.xml.contains("<FILTERS>AlterIdFilter, AlterIdCeiling</FILTERS>"),
+            "Must reference both filters"
+        );
+        assert!(
+            env.xml.contains(r#"<SYSTEM TYPE="Formulae" NAME="AlterIdFilter">$AlterID &gt; 100</SYSTEM>"#),
+            "Must have lower bound"
+        );
+        assert!(
+            env.xml.contains(r#"<SYSTEM TYPE="Formulae" NAME="AlterIdCeiling">$AlterID &lt;= 600</SYSTEM>"#),
+            "Must have upper bound"
+        );
+    }
+
+    #[test]
+    fn build_range_ceiling_only() {
+        let env = ExportEnvelope::build_range(ExportReport::Vouchers, None, Some(500));
+        assert!(env.xml.contains("<FILTERS>AlterIdCeiling</FILTERS>"));
+        assert!(env.xml.contains(r#"$AlterID &lt;= 500"#));
+        assert!(!env.xml.contains("AlterIdFilter"));
     }
 }

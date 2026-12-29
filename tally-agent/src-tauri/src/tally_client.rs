@@ -140,6 +140,142 @@ impl TallyClient {
         Ok(records)
     }
 
+    /// Paginated voucher export — fetches in ALTERID windows, freeing Tally between pages.
+    /// Returns all records + concatenated raw XML for backup.
+    pub async fn export_vouchers_paged(&self, page_size: u64) -> Result<(Vec<VoucherRecord>, Vec<String>), TallyError> {
+        let mut all_records = Vec::new();
+        let mut all_xml = Vec::new();
+        let mut from: u64 = 0;
+
+        loop {
+            let to = from + page_size;
+            let xml = self.send_paged_voucher_request(Some(from), Some(to)).await?;
+
+            if xml.trim().is_empty() {
+                break;
+            }
+
+            let adapter = adapter_for_xml(&xml);
+            let records = match adapter.parse_vouchers(&xml) {
+                Ok(r) => r,
+                Err(e) => {
+                    log::warn!("[paged_vouchers] Parse failed for page from={}, to={}: {}", from, to, e);
+                    break;
+                }
+            };
+
+            if records.is_empty() {
+                // Skip-ahead: try one more window in case of sparse ALTERIDs
+                let next_from = to;
+                let next_to = next_from + page_size;
+                let probe_xml = self.send_paged_voucher_request(Some(next_from), Some(next_to)).await?;
+                let probe_adapter = adapter_for_xml(&probe_xml);
+                let probe_records = probe_adapter.parse_vouchers(&probe_xml).unwrap_or_default();
+                if probe_records.is_empty() {
+                    break;
+                }
+                // There were records after the gap — continue from here
+                let max_id = probe_records.iter().map(|r| r.alter_id).max().unwrap_or(next_to);
+                all_xml.push(probe_xml);
+                all_records.extend(probe_records);
+                from = max_id;
+                continue;
+            }
+
+            let max_id = records.iter().map(|r| r.alter_id).max().unwrap_or(to);
+            log::info!(
+                "[paged_vouchers] Page from={} to={}: {} records, max_alter_id={}",
+                from, to, records.len(), max_id
+            );
+
+            all_xml.push(xml);
+            all_records.extend(records);
+            // Guard against no-progress loops (max_id at or below current from)
+            from = if max_id <= from { to } else { max_id };
+        }
+
+        log::info!("[paged_vouchers] Total: {} vouchers in {} pages", all_records.len(), all_xml.len());
+        Ok((all_records, all_xml))
+    }
+
+    /// Paginated ledger export — same pattern as vouchers.
+    pub async fn export_ledgers_paged(&self, page_size: u64) -> Result<(Vec<LedgerRecord>, Vec<String>), TallyError> {
+        let mut all_records = Vec::new();
+        let mut all_xml = Vec::new();
+        let mut from: u64 = 0;
+
+        loop {
+            let to = from + page_size;
+            let xml = self.send_paged_ledger_request(Some(from), Some(to)).await?;
+
+            if xml.trim().is_empty() {
+                break;
+            }
+
+            let adapter = adapter_for_xml(&xml);
+            let records = match adapter.parse_ledgers(&xml) {
+                Ok(r) => r,
+                Err(e) => {
+                    log::warn!("[paged_ledgers] Parse failed for page from={}, to={}: {}", from, to, e);
+                    break;
+                }
+            };
+
+            if records.is_empty() {
+                let next_from = to;
+                let next_to = next_from + page_size;
+                let probe_xml = self.send_paged_ledger_request(Some(next_from), Some(next_to)).await?;
+                let probe_adapter = adapter_for_xml(&probe_xml);
+                let probe_records = probe_adapter.parse_ledgers(&probe_xml).unwrap_or_default();
+                if probe_records.is_empty() {
+                    break;
+                }
+                let max_id = probe_records.iter().map(|r| r.alter_id).max().unwrap_or(next_to);
+                all_xml.push(probe_xml);
+                all_records.extend(probe_records);
+                from = max_id;
+                continue;
+            }
+
+            let max_id = records.iter().map(|r| r.alter_id).max().unwrap_or(to);
+            log::info!(
+                "[paged_ledgers] Page from={} to={}: {} records, max_alter_id={}",
+                from, to, records.len(), max_id
+            );
+
+            all_xml.push(xml);
+            all_records.extend(records);
+            from = if max_id <= from { to } else { max_id };
+        }
+
+        log::info!("[paged_ledgers] Total: {} ledgers in {} pages", all_records.len(), all_xml.len());
+        Ok((all_records, all_xml))
+    }
+
+    async fn send_paged_voucher_request(&self, from: Option<u64>, to: Option<u64>) -> Result<String, TallyError> {
+        use crate::tally_envelope::{ExportEnvelope, ExportReport};
+        let custom_env = ExportEnvelope::build_range(ExportReport::CustomVouchers, from, to);
+        match self.send_export(&custom_env, self.export_timeout.as_secs()).await {
+            Ok(xml) if !is_tally_error_response(&xml) => Ok(xml),
+            _ => {
+                let default_env = ExportEnvelope::build_range(ExportReport::Vouchers, from, to);
+                self.send_export(&default_env, self.export_timeout.as_secs()).await
+            }
+        }
+    }
+
+    async fn send_paged_ledger_request(&self, from: Option<u64>, to: Option<u64>) -> Result<String, TallyError> {
+        use crate::tally_envelope::{ExportEnvelope, ExportReport};
+        let custom_env = ExportEnvelope::build_range(ExportReport::CustomLedgers, from, to);
+        match self.send_export(&custom_env, self.export_timeout.as_secs()).await {
+            Ok(xml) if !is_tally_error_response(&xml) => Ok(xml),
+            _ => {
+                let default_env = ExportEnvelope::build_range(ExportReport::Ledgers, from, to);
+                self.send_export(&default_env, self.export_timeout.as_secs()).await
+            }
+        }
+    }
+
     async fn export_ledgers_inner(&self) -> Result<(Vec<LedgerRecord>, String), TallyError> {
         let custom_env = ExportEnvelope::build(ExportReport::CustomLedgers, None);
         match self.send_export(&custom_env, self.export_timeout.as_secs()).await {

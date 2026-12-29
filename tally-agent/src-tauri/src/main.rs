@@ -346,6 +346,15 @@ fn main() {
                 })
                 .build(app)?;
 
+            // Store app handle for sync phase events
+            {
+                let handle = app.handle().clone();
+                let state = state_for_setup.clone();
+                tauri::async_runtime::spawn(async move {
+                    state.set_app_handle(handle).await;
+                });
+            }
+
             // Start background loops
             spawn_heartbeat_loop(app.handle().clone(), state_for_setup.clone());
             spawn_auto_sync_loop(app.handle().clone(), state_for_setup.clone());

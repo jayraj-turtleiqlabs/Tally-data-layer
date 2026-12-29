@@ -119,6 +119,23 @@ function formatDate(iso?: string | null): string {
   }
 }
 
+function formatRelativeTime(iso?: string | null): string {
+  if (!iso) return "Never synced";
+  try {
+    const diff = Date.now() - new Date(iso).getTime();
+    if (diff < 0) return "Just now";
+    const mins = Math.floor(diff / 60000);
+    if (mins < 1) return "Just now";
+    if (mins < 60) return `${mins}m ago`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    return `${days}d ago`;
+  } catch {
+    return "Never synced";
+  }
+}
+
 // -------------------------------------------------------------
 // Settings Management
 // -------------------------------------------------------------
@@ -348,19 +365,12 @@ function renderCompanies(companies: CompanyItem[]) {
         <div class="company-card-header">
           <div>
             <h3 class="company-title">${escapeHtml(company.company_name)}</h3>
-            <span class="company-meta">${company.company_guid ? `GUID: ${escapeHtml(company.company_guid)}` : "Tally"}</span>
+            <span class="company-meta">Last sync: ${formatRelativeTime(company.last_successful_sync)}</span>
           </div>
           <span class="badge ${badgeClass}">${statusLabel}</span>
         </div>
 
         ${hintText}
-
-        <dl class="status-grid">
-          <dt>Last sync</dt>
-          <dd>${formatDate(company.last_successful_sync)}</dd>
-          <dt>Checkpoint</dt>
-          <dd>${company.last_known_alter_id}</dd>
-        </dl>
 
         ${company.last_error ? `<div class="error-banner">${escapeHtml(company.last_error)}</div>` : ""}
 
@@ -683,17 +693,63 @@ listen("connection-revoked", () => {
   loadCompaniesCached();
 });
 
-// Initialize settings and companies on launch
+// --- Sync Phase Progress ---
+listen("sync-phase", (event: any) => {
+  const { phase, detail } = event.payload as { phase: string; company: string; detail: string };
+  const activeBtns = document.querySelectorAll(".sync-company-btn[disabled], .full-resync-company-btn[disabled]");
+  activeBtns.forEach((btn) => {
+    const el = btn as HTMLButtonElement;
+    if (phase === "local") {
+      el.textContent = "Fetching from Tally…";
+    } else if (phase === "cloud") {
+      el.textContent = "Uploading to cloud…";
+    } else if (phase === "done") {
+      el.textContent = detail || "Sync complete";
+    }
+  });
+});
+
+// --- Tally-aware launch: check status first, don't spam discovery ---
+async function initialLaunch() {
+  try {
+    const isReachable = await invoke<boolean>("check_tally_status");
+    if (isReachable) {
+      await refreshCompaniesReal();
+    } else {
+      await loadCompaniesCached();
+      openTallyOfflineModal();
+    }
+  } catch {
+    await loadCompaniesCached();
+  }
+}
+
+// Poll Tally status every 2 min — only refresh companies on status change
+let previousTallyReachable: boolean | null = null;
+async function pollTallyStatus() {
+  try {
+    const isReachable = await invoke<boolean>("check_tally_status");
+    if (isReachable && previousTallyReachable === false) {
+      await refreshCompaniesReal();
+    } else if (!isReachable && previousTallyReachable === true) {
+      updateTallyBadge([]);
+    }
+    previousTallyReachable = isReachable;
+  } catch {
+    // ignore
+  }
+}
+
 loadSettings();
-refreshCompaniesReal();
+initialLaunch();
 checkSyncReminder();
 checkBackupFirstLaunch();
 
-// Fast local UI polling from in-memory cache without hammering Tally
+// Fast local UI polling from in-memory cache (no Tally hit)
 setInterval(loadCompaniesCached, 5000);
 
-// Background refresh of Tally discovery every 45s
-setInterval(refreshCompaniesReal, 45000);
+// Gentle Tally status poll every 2 min (only refreshes companies on status change)
+setInterval(pollTallyStatus, 120000);
 
 // Check sync reminder status every 30s
 setInterval(checkSyncReminder, 30000);

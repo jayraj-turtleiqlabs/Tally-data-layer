@@ -775,6 +775,14 @@ async fn test_initial_backfill_with_partial_ledger_data_advances_checkpoint() {
         .mount(&tally_server)
         .await;
 
+    // Paged methods try Custom TDL first; serve ledger data once for the first page
+    Mock::given(method("POST"))
+        .and(wiremock::matchers::body_string_contains("FinInsightLedgerColl"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(ledger_xml))
+        .up_to_n_times(1)
+        .mount(&tally_server)
+        .await;
+
     Mock::given(method("POST"))
         .and(wiremock::matchers::body_string_contains("<ID>Ledgers</ID>"))
         .respond_with(ResponseTemplate::new(200).set_body_string(ledger_xml))

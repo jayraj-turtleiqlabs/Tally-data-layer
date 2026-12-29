@@ -7,6 +7,8 @@ use serde_json::json;
 
 use std::path::PathBuf;
 
+use tauri::Emitter;
+
 use crate::backup;
 use crate::checkpoint::{Checkpoint, CheckpointStore};
 use crate::cloud_client::{CloudClient, DeltaSyncPayload, SyncBatchPayload};
@@ -86,6 +88,7 @@ pub struct SyncOrchestrator {
     expected_company_name: Option<String>,
     sync_in_progress: Arc<AtomicBool>,
     backup_path: Option<PathBuf>,
+    app_handle: Option<tauri::AppHandle>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -112,6 +115,22 @@ impl SyncOrchestrator {
             expected_company_name: None,
             sync_in_progress: Arc::new(AtomicBool::new(false)),
             backup_path: None,
+            app_handle: None,
+        }
+    }
+
+    pub fn with_app_handle(mut self, handle: tauri::AppHandle) -> Self {
+        self.app_handle = Some(handle);
+        self
+    }
+
+    fn emit_phase(&self, phase: &str, company: &str, detail: &str) {
+        if let Some(ref handle) = self.app_handle {
+            let _ = handle.emit("sync-phase", json!({
+                "phase": phase,
+                "company": company,
+                "detail": detail,
+            }));
         }
     }
 
@@ -230,20 +249,30 @@ impl SyncOrchestrator {
     }
 
     async fn do_initial_backfill(&self) -> Result<SyncResult, AgentError> {
-        log::info!("Starting initial backfill");
+        log::info!("Starting initial backfill (two-phase, paginated)");
 
         let company = self.verify_active_company().await?;
 
-        let (ledgers, ledgers_xml) = self.tally.export_ledgers_with_raw().await?;
-        let (vouchers, vouchers_xml) = self.tally.export_vouchers_with_raw().await?;
+        // Phase 1: Paginated fetch from Tally → local backup (Tally freed between pages)
+        let page_size = self.batch_size as u64;
+        log::info!("[backfill] Phase 1: Fetching from Tally with page_size={}", page_size);
+        self.emit_phase("local", &company.company_name, "Fetching data from Tally...");
+
+        let (ledgers, ledger_xml_pages) = self.tally.export_ledgers_paged(page_size).await?;
+        let (vouchers, voucher_xml_pages) = self.tally.export_vouchers_paged(page_size).await?;
 
         log::info!(
-            "[backfill] Extracted {} ledgers and {} vouchers from Tally",
+            "[backfill] Phase 1 complete: {} ledgers ({} pages), {} vouchers ({} pages) — Tally released",
             ledgers.len(),
-            vouchers.len()
+            ledger_xml_pages.len(),
+            vouchers.len(),
+            voucher_xml_pages.len()
         );
 
+        // Write backup from collected XML pages
         if let Some(ref backup_root) = self.backup_path {
+            let ledgers_xml = ledger_xml_pages.join("\n\n");
+            let vouchers_xml = voucher_xml_pages.join("\n\n");
             if let Err(e) = backup::save_full_backup(
                 backup_root.as_ref(),
                 &company.company_name,
@@ -253,6 +282,12 @@ impl SyncOrchestrator {
                 log::warn!("[backfill] Backup failed (non-fatal): {}", e);
             }
         }
+
+        // Phase 2: Push collected records to cloud (Tally no longer involved)
+        log::info!("[backfill] Phase 2: Pushing to cloud");
+        self.emit_phase("cloud", &company.company_name, &format!(
+            "Uploading {} records to cloud...", ledgers.len() + vouchers.len()
+        ));
 
         // Guard against false completion: do not advance checkpoint if no accounting data was extracted
         if ledgers.is_empty() && vouchers.is_empty() {
@@ -379,6 +414,7 @@ impl SyncOrchestrator {
             vouchers.len(),
             max_alter_id
         );
+        self.emit_phase("done", &company.company_name, &format!("{} records synced", pushed));
 
         Ok(SyncResult {
             success: true,
@@ -413,6 +449,7 @@ impl SyncOrchestrator {
 
         let last_known = checkpoint.last_known_alter_id;
         log::info!("Delta sync from ALTERID > {}", last_known);
+        self.emit_phase("local", &company.company_name, "Fetching changes from Tally...");
 
         // TODO: Handle deleted or cancelled Tally vouchers in delta sync
         let (mut deltas, delta_xml) = self.tally.export_delta_with_raw(last_known).await?;
@@ -508,9 +545,13 @@ impl SyncOrchestrator {
         );
 
         // Push to backend — checkpoint NOT advanced on failure
+        self.emit_phase("cloud", &company.company_name, &format!(
+            "Uploading {} changes to cloud...", deltas.len()
+        ));
         match self.cloud.push_delta(&payload).await {
             Ok(()) => {
                 self.checkpoint_store.advance_on_ack(alter_id_high, false)?;
+                self.emit_phase("done", &company.company_name, &format!("{} records synced", deltas.len()));
                 Ok(SyncResult {
                     success: true,
                     records_pushed: deltas.len(),
