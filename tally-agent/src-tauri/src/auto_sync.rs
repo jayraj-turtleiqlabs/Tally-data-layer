@@ -88,25 +88,13 @@ pub fn spawn_auto_sync_loop(app_handle: tauri::AppHandle, state: Arc<AgentState>
                     settings.auto_sync_interval_mins
                 );
 
-                // Step 1: Check if Tally is reachable
+                // Step 1: Check if Tally is reachable — skip silently if offline
                 let is_reachable = state.check_tally_reachable().await;
                 if !is_reachable {
-                    log::warn!(
-                        "[auto_sync] Cannot auto-sync '{}': Tally is not running on port {}",
-                        profile.company_name,
-                        state.tally_port
+                    log::info!(
+                        "[auto_sync] Skipping auto-sync for '{}': Tally is offline",
+                        profile.company_name
                     );
-
-                    let reminder = SyncReminderState {
-                        show_reminder: true,
-                        reason: Some("Tally is not open. Please start Tally and open your company.".to_string()),
-                        company_name: Some(profile.company_name.clone()),
-                        connection_id: Some(cid.clone()),
-                        last_attempt_at: Some(now.to_rfc3339()),
-                        last_successful_sync: checkpoint.last_successful_sync.clone(),
-                    };
-
-                    trigger_reminder(&app_handle, &state, reminder).await;
                     break;
                 }
 
